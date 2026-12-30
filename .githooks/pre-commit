@@ -1,0 +1,3 @@
+#!/bin/sh
+for p in python3 python py; do "$p" -c "" 2>/dev/null && exec "$p" tools/check.py; done
+echo "No Python found for tools/check.py"; exit 1

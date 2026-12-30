@@ -1,0 +1,52 @@
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef struct {
+    uint8_t brightness;
+    uint8_t screen_timeout_s;
+    bool    vibrate;
+    bool    ble_enabled;
+    int16_t tz_offset_min;
+    uint8_t watchface;
+    bool    tap_wake;
+    bool    notif_wake;
+    uint8_t lang;
+    bool    dnd;
+    bool    step_count;
+    bool    wrist_wake;
+    uint8_t wrist_sens;
+    bool    glance;
+    uint8_t glance_pct;
+    uint8_t glance_s;
+    bool    meshcore;
+    uint8_t wifi_pwr;
+    bool    lora_ext_ant;
+    uint8_t volume;
+    bool    silent;
+    bool    wifi_on;
+    uint8_t wifi_net;
+    bool    wifi_lowbatt;
+    bool    wifi_noble;
+    bool    wifi_ap;
+    bool    mesh_tcp;
+    bool    web_on;
+    bool    web_sd;
+    uint8_t mesh_tries;
+    uint8_t kb_mode;
+    uint8_t kb_layout;
+    bool    gps_on;
+    bool    rec_hq;
+    uint8_t pmode;
+    bool    night_auto;
+    uint8_t night_from;
+    uint8_t night_to;
+    bool    night_lora;
+    bool    eco_auto;
+    uint8_t theme;
+    bool    mesh_alert;
+} settings_t;
+
+void        settings_load(void);
+void        settings_save(void);
+settings_t *settings_get(void);

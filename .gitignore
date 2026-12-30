@@ -1,0 +1,17 @@
+/backups/
+/notes/
+/sdcard/
+/firmware/
+/tools/gh/
+/design/
+/dist/
+.venv/
+.pio/
+build*/
+build*.log
+sdkconfig
+sdkconfig.old
+local.ps1
+*.exe
+*.pdb
+__pycache__/

@@ -1,0 +1,37 @@
+# Ommatidion
+
+A watch OS for the LilyGo T-Watch Ultra. The name is Greek for "little eye": one facet of a compound eye.
+
+It looks like a shipboard terminal from a 1980s science fiction film. Lettering is drawn as strokes, text is large, and every screen keeps clear of the panel's rounded corners.
+
+## What works
+- Watch face, app wheel, control center, settings
+- iPhone link: notifications, calls, music control
+- Touch, button and raise to wake
+- Steps, stopwatch, timer, calculator, torch
+- Wi-Fi, with up to 6 saved networks
+- Wireless updates, with a return to the old version if the new one does not start
+
+Not there yet: weather, GPS, LoRa, sound, an Android companion.
+
+## Install
+**With [Launcher](https://github.com/bmorcelli/Launcher):** copy `ommatidion.bin` from the latest release to an SD card and install it from there. Launcher makes one slot, and wireless updates need two, so install new versions through Launcher too.
+
+**On its own:** build it and run `idf.py -p PORT flash` in `src`. This replaces everything on the watch. Make a full backup first.
+
+## Update over Wi-Fi
+1. Settings > Wi-Fi: pick a network and enter its password.
+2. Settings > Update > Look for one.
+
+The watch downloads from this repository's latest release over HTTPS and checks the file before using it. Wi-Fi is on only while it is needed. Saved passwords are stored on the watch without encryption.
+
+## Build
+See [docs/building.md](docs/building.md). Board details are in [docs/hardware-notes.md](docs/hardware-notes.md).
+
+## Credits
+- [twatch-ultra](https://github.com/armSeb/twatch-ultra) by armSeb and contributors (MIT): the hardware drivers and iPhone link started from this project. License: `src/components/watch/LICENSE-twatch-ultra.txt`
+- [BHY2 SensorAPI](https://github.com/boschsensortec/BHY2_SensorAPI) and motion sensor firmware by Bosch Sensortec (BSD-3-Clause): `src/components/bhy2`
+- [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif (Apache-2.0)
+- Pin assignments: [LilyGoLib](https://github.com/Xinyuan-LilyGO/LilyGoLib) (MIT)
+
+MIT licensed. Not affiliated with LilyGo or Apple.
