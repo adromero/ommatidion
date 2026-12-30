@@ -34,7 +34,7 @@ static net_ap_t aps[NET_LIST];
 static int ap_count;
 static saved_t saved[NET_SAVED];
 static saved_t request;
-static bool radio;
+static bool radio, fresh;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static void take(void) { xSemaphoreTake(lock, portMAX_DELAY); }
@@ -129,7 +129,7 @@ static bool radio_on(void)
     }
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     ble_wifi_coex(true);
-    radio = true;
+    radio = fresh = true;
     ESP_LOGI(TAG, "on, %u KB internal free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     return true;
 }
@@ -151,7 +151,7 @@ static void radio_off(void)
 static void look(void)
 {
     uint16_t n = 32;
-    wifi_scan_config_t c = { .scan_time.active = { .min = 100, .max = 250 } };
+    wifi_scan_config_t c = { 0 };
     wifi_ap_record_t *r = heap_caps_malloc(n * sizeof *r, MALLOC_CAP_SPIRAM);
     if (!r) return;
     if (esp_wifi_scan_start(&c, true) == ESP_OK && esp_wifi_scan_get_ap_records(&n, r) == ESP_OK) {
@@ -212,6 +212,17 @@ static bool attempt(const saved_t *s)
 
 static void auto_join(void)
 {
+    if (fresh) {
+        fresh = false;
+        take();
+        saved_t s = saved[0];
+        give();
+        if (s.ssid[0] && attempt(&s)) {
+            if (holders & NET_FOR_SCREEN) __atomic_fetch_or(&wanted, DO_SCAN, __ATOMIC_ACQ_REL);
+            return;
+        }
+        info.error = NET_OK;
+    }
     set(NET_LOOKING, info.error, NULL);
     look();
     for (int i = 0; i < NET_SAVED && holders && !(wanted & DO_JOIN); i++) {

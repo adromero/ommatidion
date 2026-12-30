@@ -42,17 +42,20 @@ static void let_go(gpio_num_t pin)
 
 static void power_down(void)
 {
-    static const gpio_num_t PINS[] = { BOARD_SPI_MOSI, BOARD_SPI_MISO, BOARD_SPI_SCK, BOARD_SD_CS, BOARD_NFC_CS };
+    static const gpio_num_t PINS[] = { BOARD_SPI_MOSI, BOARD_SPI_MISO, BOARD_SPI_SCK, BOARD_SD_CS, BOARD_NFC_CS, BOARD_LORA_CS };
     spi_bus_free(BOARD_SPI_HOST);
-    for (int i = 0; i < 5; i++) let_go(PINS[i]);
+    for (int i = 0; i < 6; i++) let_go(PINS[i]);
     axp_rail(AXP_RAIL_SD, false);
     axp_rail(AXP_RAIL_NFC, false);
+    axp_rail(AXP_RAIL_LORA, false);
 }
 
 static bool attempt(void)
 {
+    axp_rail(AXP_RAIL_LORA, true);
     axp_rail(AXP_RAIL_NFC, true);
     axp_rail(AXP_RAIL_SD, true);
+    hold_high(BOARD_LORA_CS);
     hold_high(BOARD_NFC_CS);
     hold_high(BOARD_SD_CS);
     spi_bus_config_t bus = { .mosi_io_num = BOARD_SPI_MOSI, .miso_io_num = BOARD_SPI_MISO, .sclk_io_num = BOARD_SPI_SCK,
@@ -62,10 +65,13 @@ static bool attempt(void)
         gpio_sleep_sel_dis(BOARD_SPI_MOSI);
         gpio_sleep_sel_dis(BOARD_SPI_MISO);
         gpio_sleep_sel_dis(BOARD_SPI_SCK);
+        gpio_set_pull_mode(BOARD_SPI_MISO, GPIO_PULLUP_ONLY);
+        gpio_set_drive_capability(BOARD_SPI_SCK, GPIO_DRIVE_CAP_3);
+        gpio_set_drive_capability(BOARD_SPI_MOSI, GPIO_DRIVE_CAP_3);
         vTaskDelay(pdMS_TO_TICKS(50));
         sdmmc_host_t host = SDSPI_HOST_DEFAULT();
         host.slot = BOARD_SPI_HOST;
-        host.max_freq_khz = 20000;
+        host.max_freq_khz = 10000;
         sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
         slot.host_id = BOARD_SPI_HOST;
         slot.gpio_cs = BOARD_SD_CS;

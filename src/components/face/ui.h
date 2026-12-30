@@ -34,7 +34,7 @@ void ui_touch_at(uint64_t ms,bool down,int x,int y);
 void ui_touch_cancel(void);
 const char *ui_net_id(void);
 const char *ui_net_key(void);
-bool ui_wants_net(void);
+int  ui_wants_net(void);
 extern ui_item_t ui_items[ITEMS_MAX]; extern int ui_item_count;
 extern void (*ui_exec)(void (*f)(void *),void *arg);
 void ui_app_loaded(const char *source,int n,const char *data,const char *error);

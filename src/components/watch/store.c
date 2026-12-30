@@ -70,36 +70,6 @@ static int find(const char *id)
     return -1;
 }
 
-static char *read_file(const char *path, int most, int *n)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    char *b = heap_caps_malloc(most + 1, MALLOC_CAP_SPIRAM);
-    *n = b ? (int)fread(b, 1, most, f) : 0;
-    fclose(f);
-    if (b) b[*n] = 0;
-    return b;
-}
-
-static int write_file(const char *path, const char *b, int n)
-{
-    char tmp[64];
-    snprintf(tmp, sizeof tmp, HOME "/new.tmp");
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return errno == ENOSPC ? E_FULL : E_CARD;
-    bool ok = (int)fwrite(b, 1, n, f) == n;
-    int e = errno;
-    ok &= fclose(f) == 0;
-    if (ok) {
-        unlink(path);
-        ok = rename(tmp, path) == 0;
-        e = errno;
-    }
-    if (ok) return E_NONE;
-    unlink(tmp);
-    return e == ENOSPC ? E_FULL : E_CARD;
-}
-
 static bool open_card(void)
 {
     have_card = card_open();
@@ -108,6 +78,59 @@ static bool open_card(void)
     mkdir(APPS, 0777);
     mkdir(DATA, 0777);
     return true;
+}
+
+static bool again(int go)
+{
+    ESP_LOGW(TAG, "card trouble, try %d", go + 1);
+    card_close();
+    return go < 2 && open_card();
+}
+
+static char *read_file(const char *path, int most, int *n, bool *missing)
+{
+    char *b = heap_caps_malloc(most + 1, MALLOC_CAP_SPIRAM);
+    *missing = false;
+    for (int go = 0; b; go++) {
+        errno = 0;
+        FILE *f = fopen(path, "rb");
+        if (!f && errno == ENOENT) { *missing = true; break; }
+        if (f) {
+            *n = (int)fread(b, 1, most, f);
+            bool ok = !ferror(f);
+            fclose(f);
+            if (ok) { b[*n] = 0; return b; }
+        }
+        if (!again(go)) break;
+    }
+    free(b);
+    return NULL;
+}
+
+static int write_once(const char *path, const char *b, int n)
+{
+    static const char TMP[] = HOME "/new.tmp";
+    FILE *f = fopen(TMP, "wb");
+    if (!f) return errno == ENOSPC ? E_FULL : E_CARD;
+    bool ok = (int)fwrite(b, 1, n, f) == n;
+    int e = errno;
+    ok &= fclose(f) == 0;
+    if (ok) {
+        ok = !unlink(path) || errno == ENOENT;
+        ok = ok && rename(TMP, path) == 0;
+        e = errno;
+    }
+    return ok ? E_NONE : e == ENOSPC ? E_FULL : E_CARD;
+}
+
+static int write_file(const char *path, const char *b, int n)
+{
+    int e = E_CARD;
+    for (int go = 0; go < 3; go++) {
+        e = write_once(path, b, n);
+        if (e != E_CARD || !again(go)) break;
+    }
+    return e;
 }
 
 static void write_data(void)
@@ -143,6 +166,7 @@ static void scan(void)
         if (!good_id(id)) continue;
         snprintf(path, sizeof path, APPS "/%s.lua", id);
         FILE *f = fopen(path, "rb");
+        if (!f) f = fopen(path, "rb");
         if (!f) continue;
         size_t got = fread(top, 1, sizeof top, f);
         fclose(f);
@@ -296,18 +320,22 @@ static void open_app(const char *id)
     char path[64], *old;
     int n = 0, m = 0;
     char *s = NULL, *d = NULL;
-    bool ok = open_card();
+    bool ok = open_card(), missing;
     if (ok) {
         snprintf(path, sizeof path, APPS "/%s.lua", id);
-        s = read_file(path, MOST, &n);
+        s = read_file(path, MOST, &n, &missing);
         snprintf(path, sizeof path, DATA "/%s.txt", id);
-        d = read_file(path, RUN_DATA - 1, &m);
+        d = read_file(path, RUN_DATA - 1, &m, &missing);
+        if (!d && !missing) {
+            free(s);
+            s = NULL;
+        }
     }
     take();
     old = source;
     source = s;
     source_n = n;
-    open_error = ok ? "CANNOT READ IT" : "NO CARD";
+    open_error = ok ? "CARD TROUBLE. TRY AGAIN." : "NO CARD";
     strlcpy(data_id, id, sizeof data_id);
     strlcpy(data, d ? d : "", sizeof data);
     save_at = 0;

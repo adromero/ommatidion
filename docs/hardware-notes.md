@@ -14,4 +14,5 @@
 - Touch chip never reports a lift. Reports come at most 20 ms apart while touching, so a lift is assumed after 30 ms.
 - Motion sensor: load its firmware at 1 MHz only on the first start. Every later start needs 400 kHz. At 1 MHz it stops answering after several seconds of normal use.
 - Motion sensor firmware has no any-motion trigger, so raise to wake polls it.
+- SD card and LoRa chip share wires. With the LoRa chip unpowered, about 7 % of card reads fail at 20 MHz. Power it while the card is in use.
 - The battery gauge has no current reading, and its percentage can stay still for hours.

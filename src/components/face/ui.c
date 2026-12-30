@@ -204,7 +204,7 @@ void ui_init(uint16_t*const*p,int n,uint16_t*a,uint16_t*b){ work[0]=a; work[1]=b
 void ui_dirty(void){ dirty=true; gen++; }
 int ui_screen(void){ return tgt>=0&&settle==1?tgt:cur; }
 bool ui_moving(void);
-bool ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET||cur==S_UPDATE||cur==S_SHOP||cur==S_ITEM; }
+int ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET?1:cur==S_UPDATE||cur==S_SHOP||cur==S_ITEM?2:0; }
 bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
 static bool urgent(int s){ return s==S_CALL||s==S_TIMEUP||s==S_PASSKEY; }
 static void finish(void){ if(tgt<0)return; if(settle==1){ if(ts)cs=ts; if(tgt==S_FACE)sp=0; else if(tgt_back){ if(sp)sp--; } else if(!urgent(cur)&&cur!=S_CONTROL){ if(sp<8)stack[sp++]=cur; } cur=tgt; } ts=0; tgt=-1; off=0; repaint=true; if(cs->s!=cur||cs->g!=gen)dirty=true; }

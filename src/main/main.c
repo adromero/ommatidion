@@ -225,7 +225,7 @@ static void app(void *arg)
         if (btn) btn_poll();
         if (!display_is_on() && motion_raise_watching() && motion_raise_poll()) wake();
         if (tapping) { int r = display_tap_poll(); if (r) tapping = false; if (r == 1) wake(); }
-        { static bool net; bool w = display_is_on() && ui_wants_net(); if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w); } }
+        { static int net; int w = display_is_on() ? ui_wants_net() : 0; if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w == 1); net_hold(NET_FOR_SOON, w == 2); } }
         if (!kept && ms() > 12000) { kept = true; update_healthy(); }
         if (restart_at && ms() > restart_at) esp_restart();
         now = ms(); if (display_is_on()) { static int64_t c; if (now - c > 1000) { c = now; sync_slow(); } }
