@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "name.h"
+#include "run.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -11,7 +12,7 @@ static uint32_t note_id; static float scroll[S_COUNT]; static float wheel,wheel_
 typedef struct { int16_t x,y,w,h; int act; int32_t arg; } zone_t;
 typedef struct { uint16_t*fb; int s,n; uint32_t g,use; zone_t z[40]; } slot_t;
 static slot_t sl[6],*cs=sl,*ts; static __thread slot_t *rs; static int nsl; static uint32_t gen=1,uses; static zone_t press; static bool pressed,repaint; static uint64_t quiet_t;
-enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN };
+enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH };
 enum { T_QUIET,T_SAVER,T_PHONE,T_RAISE,T_GLASS,T_H24,T_TOUCH };
 static void zone(int x,int y,int w,int h,int act,int32_t arg){ if(rs&&rs->n<40) rs->z[rs->n++]=(zone_t){x,y,w,h,act,arg}; }
 static int64_t t_end=-1; static int32_t t_left=0,t_len=600000; static bool t_run;
@@ -41,8 +42,19 @@ static int wrap(int x,int y,int h,int lh,const char*s,int maxw,int skip,int maxl
     while(*s){ int k=0,lastsp=-1; while(s[k]&&k<46){ ln[k]=s[k]; ln[k+1]=0; if(s[k]==' ')lastsp=k; if(gfx_text_w(ln,h)>maxw)break; k++; }
         int cut=s[k]&&s[k]!=' '?(lastsp>0?lastsp:k):k; if(cut<1)cut=1; ln[cut]=0; if(n>=skip&&n<skip+maxl)gfx_text(x,y+(n-skip)*lh,h,ln,AL,c); n++; s+=cut; while(*s==' ')s++; }
     return n; }
-static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
-#define NAPP ((int)(sizeof APP/sizeof*APP))
+static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"GET APPS",S_SHOP,C_B},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
+#define NBASE ((int)(sizeof APP/sizeof*APP))
+#define NTAIL 3
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+EXT_RAM_BSS_ATTR
+#endif
+ui_item_t ui_items[ITEMS_MAX]; int ui_item_count; static const rgb_t RC[]={C_BG,C_P,C_G,C_B,C_R,C_A,C_D,C_DK};
+typedef struct { const char*n; int s,arg; rgb_t c; } entry_t;
+static int nhere(void){ int n=0; for(int i=0;i<ui_item_count;i++)n+=ui_items[i].here; return n; }
+static int napp(void){ return NBASE+nhere(); }
+static entry_t app_at(int i){ int h=nhere(),a=NBASE-NTAIL; if(i<a||i>=a+h){ int k=i<a?i:i-h; k=k<0?0:k>=NBASE?NBASE-1:k; return (entry_t){APP[k].n,APP[k].s,0,APP[k].c}; } i-=a; for(int k=0;k<ui_item_count;k++)if(ui_items[k].here&&!i--)return (entry_t){ui_items[k].name,S_APP,k,RC[ui_items[k].color&7]}; return (entry_t){APP[0].n,APP[0].s,0,APP[0].c}; }
+#define NAPP nap
 static void s_face(void){
     if(ui_city)gfx_image(ui_city); else gfx_clear();
     if(M.time_ok){ mid(86,92,clk(M.hh,M.mm),C_P); mid(206,24,fm("%s %d   %d%%",WD[M.wday%7],M.day,M.batt),M.batt<=15?C_R:C_P); }
@@ -62,17 +74,17 @@ static void s_note(void){
     if(n->live&&n->can_yes&&n->yes[0]){ two(gfx_text_w(n->yes,25)<180?n->yes:"OK",UA_YES,(int32_t)n->id,C_A,"CLEAR",UA_CLEAR,(int32_t)n->id,C_G); } else two("LATER",Z_BACK,0,C_G,"CLEAR",UA_CLEAR,(int32_t)n->id,C_G); }
 static rgb_t mix(rgb_t a,rgb_t b,float f){ int t=(int)(f*256),o=0; if(t<0)t=0; if(t>256)t=256; for(int k=0;k<24;k+=8){ int p=a>>k&255,q=b>>k&255; o|=(p+((q-p)*t>>8))<<k; } return (rgb_t)o; }
 #define STEP 72.f
-static void s_apps(void){
+static void s_apps(void){ int nap=napp();
     gfx_clear(); gfx_ghost(); int sel=(int)lroundf(wheel); if(sel<0)sel=0; if(sel>=NAPP)sel=NAPP-1;
     float f=wheel-floorf(wheel); int lo=(int)floorf(wheel),hi=lo+1; lo=lo<0?0:lo>=NAPP?NAPP-1:lo; hi=hi<0?0:hi>=NAPP?NAPP-1:hi; f=f*f*(3-2*f);
-    gfx_rect(0,162,SW,142,mix(APP[lo].c,APP[hi].c,f));
+    gfx_rect(0,162,SW,142,mix(app_at(lo).c,app_at(hi).c,f));
     for(int i=0;i<NAPP;i++){ float d=i-wheel,a=fabsf(d); if(a>3.3f)continue; int cy=(int)(233+(d<0?-1:1)*(a<1?101*a:101+58*(a-1))-(a<.5f?19*(1-2*a):0)+.5f),y=cy-15,x=(int)(a<1?54+12*a:66+26*(a-1)); if(y<34||y>450)continue;
         rgb_t c=a>2.5f?C_D:mix(C_G,C_D,a<1.6f?0:(a-1.6f)*.7f);
-        if(y+30>162&&y<304){ gfx_clip(162,304); gfx_text(x,y,30,APP[i].n,AL,C_INK); if(y<162){ gfx_clip(0,162); gfx_text(x,y,30,APP[i].n,AL,c); } if(y+30>304){ gfx_clip(304,SH); gfx_text(x,y,30,APP[i].n,AL,c); } gfx_clip(0,SH); } else gfx_text(x,y,30,APP[i].n,AL,c);
+        if(y+30>162&&y<304){ gfx_clip(162,304); gfx_text(x,y,30,app_at(i).n,AL,C_INK); if(y<162){ gfx_clip(0,162); gfx_text(x,y,30,app_at(i).n,AL,c); } if(y+30>304){ gfx_clip(304,SH); gfx_text(x,y,30,app_at(i).n,AL,c); } gfx_clip(0,SH); } else gfx_text(x,y,30,app_at(i).n,AL,c);
         if(i!=sel)zone(0,cy-29,SW,58,Z_WHEEL,i); }
     if(fabsf(sel-wheel)<.2f){ const char*sub="";
-    switch(APP[sel].s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; default:sub="OPEN"; }
-    gfx_text(54,254,24,sub,AL,C_INK); } zone(0,162,SW,142,Z_GO,APP[sel].s); }
+    switch(app_at(sel).s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; case S_SHOP:sub="FROM GITHUB";break; default:sub="OPEN"; }
+    gfx_text(54,254,24,sub,AL,C_INK); } entry_t e=app_at(sel); if(e.s==S_APP)zone(0,162,SW,142,Z_RUN,e.arg); else zone(0,162,SW,142,Z_GO,e.s); }
 static void tile(int n,const char*t,bool on,rgb_t c,int act,int32_t arg){ int x=n%2?207:0,y=66+n/2*86; if(on)gfx_rect(x,y,203,82,c); else gfx_line(x+(n%2?0:30),y+81,x+(n%2?173:203),y+81,2.6f,c); gfx_text(n%2?232:44,y+28,26,t,AL,on?C_INK:c); zone(x,y,203,84,act,arg); }
 static void s_control(void){ gfx_clear(); gfx_ghost();
     tile(0,"PHONE",M.set.phone_on,C_G,Z_TOGGLE,T_PHONE); tile(1,"QUIET",M.set.quiet,C_B,Z_TOGGLE,T_QUIET); tile(2,"TORCH",false,C_A,Z_GO,S_TORCH); tile(3,"SAVER",M.set.saver,C_G,Z_TOGGLE,T_SAVER); tile(4,"MUSIC",M.media.playing,C_B,Z_GO,S_MUSIC); tile(5,"SETUP",false,C_P,Z_GO,S_SETTINGS);
@@ -146,7 +158,32 @@ static void s_update(void){ static const char*const E[]={"","NO WI-FI","NO ANSWE
     if(s==U_CHECKING){ mid(290,24,"LOOKING",C_A); return; }
     if(s==U_CURRENT)mid(290,24,"UP TO DATE",C_G); else if(s==U_FAILED)mid(290,24,E[M.upd.error<9?M.upd.error:0],C_R); else if(M.upd.went_back){ mid(280,22,"LAST UPDATE FAILED.",C_R); mid(318,22,"OLD ONE IS BACK.",C_P); }
     one("LOOK FOR ONE",UA_UPDATE_CHECK,0,C_B); }
-static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update};
+static int item; static ui_item_t *it(void){ return item>=0&&item<ui_item_count?&ui_items[item]:0; }
+static const char*const SE[]={"","NO WI-FI","NO ANSWER","BAD COPY","NO CARD","CARD FULL","CARD ERROR"};
+static const char *shop_word(void){ return !M.shop.card?"NO CARD":M.shop.state==H_LOOKING?"LOOKING":M.shop.state==H_GETTING?fm("%d%%",M.shop.percent):M.shop.error?SE[M.shop.error<7?M.shop.error:6]:""; }
+static void s_shop(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_SHOP],first=o/62;
+    if(!M.shop.card){ mid(180,30,"NO CARD",C_R); mid(236,22,"APPS LIVE ON AN",C_P); mid(276,22,"SD CARD.",C_P); } else if(!ui_item_count)mid(210,26,M.shop.state==H_LOOKING?"LOOKING":"NONE YET",C_P);
+    else for(int i=first;i<ui_item_count&&i<first+5;i++){ int y=92+i*62-o; const ui_item_t*a=&ui_items[i]; if(y>=70&&y<=336)row(y,62,a->name,!a->here?"GET":a->latest>a->version?"NEWER":"HERE",RC[a->color&7],false,Z_ITEM,i); }
+    gfx_rect(0,0,SW,84,C_BG); head("APPS",ui_item_count||M.shop.card?shop_word():0,C_B); gfx_rect(0,384,SW,118,C_BG); one("LOOK AGAIN",UA_SHOP_LOOK,0,C_B); }
+static void s_item(void){ gfx_clear(); gfx_ghost(); const ui_item_t*a=it(); if(!a){ mid(236,28,"GONE",C_P); return; } rgb_t c=RC[a->color&7]; head("APP",a->latest>0||a->here?fm("V%d",a->here?a->version:a->latest):0,c); gfx_text_fit(205,108,36,a->name,AC,C_P,330);
+    wrap(44,176,22,38,a->about,326,0,3,c); const char*w=shop_word(); if(*w)mid(312,24,w,M.shop.error||!M.shop.card?C_R:C_A);
+    if(M.shop.state==H_GETTING){ gfx_rect(44,350,322,18,C_DK); gfx_rect(44,350,322*M.shop.percent/100,18,C_B); return; }
+    if(!a->here)one("GET",UA_SHOP_GET,item,C_B); else if(a->latest>a->version)two("REMOVE",UA_SHOP_DROP,item,C_R,"UPDATE",UA_SHOP_GET,item,C_B); else two("REMOVE",UA_SHOP_DROP,item,C_R,"OPEN",Z_RUN,item,C_G); }
+enum { R_NONE,R_LOADING,R_ON,R_BAD }; static int r_state; static char r_name[21],r_err[48]; static uint64_t r_beat;
+void (*ui_exec)(void(*)(void*),void*); typedef struct { int what,a,b; const char*s; } job_t; enum { J_OPEN,J_CLOSE,J_PRESS,J_TOUCH,J_TICK,J_DRAW };
+static void job(void*p){ job_t*j=p; switch(j->what){ case J_OPEN:run_open(j->s,(size_t)j->a);break; case J_CLOSE:run_close();break; case J_PRESS:run_press(j->a);break; case J_TOUCH:run_touch(j->a,j->b);break; case J_TICK:run_tick();break; default:run_draw(); } }
+static void app_do(int what,int a,int b,const char*s){ job_t j={what,a,b,s}; if(ui_exec)ui_exec(job,&j); else job(&j); r_beat=now; dirty=true; gen++; }
+bool ui_app_open(void){ return r_state==R_ON; }
+void ui_app_loaded(const char*s,int n,const char*data,const char*e){ if(r_state!=R_LOADING)return; if(!s){ r_state=R_BAD; snprintf(r_err,sizeof r_err,"%s",e?e:"CANNOT READ IT"); dirty=true; gen++; return; } r_state=R_ON; run_data_set(data); app_do(J_OPEN,n,0,s); }
+static void app_stop(void){ if(r_state==R_ON)app_do(J_CLOSE,0,0,0); r_state=R_NONE; }
+static void s_app(void){ gfx_clear(); gfx_ghost(); const char*e=r_state==R_ON?run_error():""; const run_list_t*l=r_state==R_ON?run_list():0;
+    if(r_state==R_BAD||*e){ head(r_name,0,C_R); mid(120,28,r_state==R_BAD?"CANNOT OPEN":"APP STOPPED",C_R); static __thread char up[120]; gfx_plain(up,sizeof up,r_state==R_BAD?r_err:e); wrap(44,186,22,38,up,326,0,4,C_P); one("CLOSE",Z_BACK,0,C_R); return; }
+    if(!l||r_state!=R_ON){ mid(220,28,"OPENING",C_P); return; }
+    zone(0,0,SW,SH,Z_APPTOUCH,0);
+    for(int i=0;i<l->ops;i++){ const run_op_t*o=&l->op[i]; rgb_t c=RC[o->color&7]; const char*t=l->text+o->text;
+        switch(o->op){ case OP_BOX:gfx_rect(o->x,o->y,o->w,o->h,c);break; case OP_LINE:gfx_line(o->x,o->y,o->w,o->h,o->a<1?1:o->a>40?40:o->a,c);break; case OP_DISC:if(o->a>0)gfx_disc(o->x,o->y,o->a,c);break; case OP_RING:if(o->w>0&&o->a>0)gfx_ring(o->x,o->y,o->w,o->a,o->b,c);break;
+        case OP_TEXT:gfx_text_fit(o->x,o->y,o->h,t,o->align,c,390);break; case OP_KEY:gfx_rect(o->x,o->y,o->w,o->h,c); gfx_text_fit(o->x+o->w/2,o->y+o->h/2-14,26,t,AC,o->color==RC_BG||o->color==RC_DARK||o->color==RC_DIM?C_P:C_INK,o->w-12); zone(o->x,o->y,o->w,o->h,Z_APPKEY,o->id);break; } } }
+static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app};
 #define ROWS 16
 static uint16_t *work[2]; static slot_t *pb; static int ps;
 static void serial(void(*f)(int),int a,int b){ f(a); f(b); }
@@ -155,7 +192,7 @@ static void strip(uint16_t*d,int s,int y,int n,slot_t*z){ rs=z; gfx_strip(d,y,n,
 static void part(slot_t*b,int s,int y){ int n=SH-y<ROWS?SH-y:ROWS; if(!y)b->n=0; uint16_t*w=work[y/ROWS&1]; strip(w,s,y,n,y?0:b); memcpy(b->fb+y*SW,w,(size_t)n*SW*2); }
 static void pair(int y){ if(y<SH)part(pb,ps,y); }
 static void render(slot_t*b,int s){ if(b==ah)ah=0; float k=scroll[s]; part(b,s,0); int y=k==scroll[s]?ROWS:0; pb=b; ps=s; for(;y<SH;y+=2*ROWS)ui_both(pair,y,y+ROWS); b->s=s; b->g=gen; b->use=++uses; if(b==cs)direct=stale=false; }
-static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||(s==S_APPS&&(t_run||w_run)); }
+static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||s==S_APP||(s==S_APPS&&(t_run||w_run)); }
 static slot_t *ready(int s){ if(!live(s))for(int i=0;i<nsl;i++)if(&sl[i]!=cs&&sl[i].s==s&&sl[i].g==gen)return &sl[i]; return 0; }
 static slot_t *draw_ahead(int s){ slot_t*b=ready(s); if(b){ b->use=++uses; return b; }
     for(int i=0;i<nsl;i++){ slot_t*q=&sl[i]; if(q==cs||q==ts)continue; if(!b||(q->g!=gen&&b->g==gen)||((q->g!=gen)==(b->g!=gen)&&q->use<b->use))b=q; }
@@ -167,11 +204,11 @@ void ui_init(uint16_t*const*p,int n,uint16_t*a,uint16_t*b){ work[0]=a; work[1]=b
 void ui_dirty(void){ dirty=true; gen++; }
 int ui_screen(void){ return tgt>=0&&settle==1?tgt:cur; }
 bool ui_moving(void);
-bool ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET||cur==S_UPDATE; }
-bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||(cur==S_UPDATE&&M.upd.state==U_LOADING); }
+bool ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET||cur==S_UPDATE||cur==S_SHOP||cur==S_ITEM; }
+bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
 static bool urgent(int s){ return s==S_CALL||s==S_TIMEUP||s==S_PASSKEY; }
 static void finish(void){ if(tgt<0)return; if(settle==1){ if(ts)cs=ts; if(tgt==S_FACE)sp=0; else if(tgt_back){ if(sp)sp--; } else if(!urgent(cur)&&cur!=S_CONTROL){ if(sp<8)stack[sp++]=cur; } cur=tgt; } ts=0; tgt=-1; off=0; repaint=true; if(cs->s!=cur||cs->g!=gen)dirty=true; }
-static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; }
+static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); }
 static float off0; static int held;
 static void begin(int s,int dx,int dy,bool back){ off0=0; held=0; if(tgt>=0){settle=1;finish();} if(!back)enter(s); if(stale||direct)render(cs,cur); dirx=dx;diry=dy;tgt_back=back;off=0;settle=0; ts=draw_ahead(s); tgt=s; }
 static int back_to(void){ return sp?stack[sp-1]:S_FACE; }
@@ -187,6 +224,7 @@ static void key(char k){ size_t n=strlen(c_in); if((k>='0'&&k<='9')||k=='.'){ if
     else if(k=='C'){ strcpy(c_in,"0"); c_op=0; c_new=true; c_a=0; }
     else { double v=atof(c_in); bool bad=false; if(c_op&&!c_new){ if(c_op=='+')v=c_a+v; else if(c_op=='-')v=c_a-v; else if(c_op=='X')v=c_a*v; else if(v==0)bad=true; else v=c_a/v; }
         if(bad||fabs(v)>999999999){ strcpy(c_in,"ERROR"); c_op=0; c_a=0; } else { char o[32]; snprintf(o,sizeof o,"%.6f",v); char*e=o+strlen(o)-1; while(*e=='0')*e--=0; if(*e=='.')*e=0; if(!strcmp(o,"-0"))strcpy(o,"0"); o[12]=0; strcpy(c_in,o); c_a=v; c_op=k=='='?0:k; } c_new=true; } }
+static int hx,hy;
 static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&M.set.raise,&M.set.glass,&M.set.h24}; dirty=true; gen++;
     switch(z.act){
     case Z_GO: go_slide(z.arg); break; case Z_BACK: go_back(); break;
@@ -206,6 +244,11 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     case Z_FORGET: ui_action(UA_FORGET,0); break;
     case Z_NET: { const ui_ap_t*a=&M.net.ap[z.arg]; if(z.arg>=M.net.n)break; strcpy(net_id,a->id); strcpy(net_name,a->name); k_buf[0]=0; k_set=-1;
         if(a->saved||(net_here(a->id)&&M.net.state==W_UP))go_slide(S_NET); else if(a->lock)go_slide(S_KEYS); else ui_action(UA_NET_JOIN,0); break; }
+    case Z_ITEM: item=z.arg; M.shop.error=0; go_slide(S_ITEM); break;
+    case Z_RUN: if(z.arg<ui_item_count){ app_stop(); r_state=R_LOADING; memcpy(r_name,ui_items[z.arg].name,sizeof r_name); go_slide(S_APP); ui_action(UA_APP_OPEN,z.arg); } break;
+    case Z_APPKEY: if(r_state==R_ON)app_do(J_PRESS,z.arg,0,0); break;
+    case Z_APPTOUCH: if(r_state==R_ON)app_do(J_TOUCH,hx,hy,0); break;
+    case UA_SHOP_DROP: ui_action(UA_SHOP_DROP,z.arg); go_back(); break;
     case Z_KSET: k_set=z.arg; break;
     case Z_KEYIN: { size_t n=strlen(k_buf); if(n<63){ k_buf[n]=(char)z.arg; k_buf[n+1]=0; } k_set=-1; break; }
     case Z_KDEL: { size_t n=strlen(k_buf); if(n)k_buf[n-1]=0; break; }
@@ -218,17 +261,17 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     default: ui_action(z.act,z.arg); } }
 static bool dn; static uint64_t tn; static int ox,oy,lx,ly,axis; static uint64_t t0,tl; static float s0; static int slider,grab,low,light0; static bool caught; static uint64_t scrolled;
 static void do_slide(int x){ int p=(x-44)*100/322; p=p<0?0:p>100?100:p; if(slider==Z_SLIDE_LIGHT)M.set.light=p<4?4:p; else if(slider==Z_SLIDE_BUZZ)M.set.buzz=p; else { float v=(x-170)/170.f; M.media.vol=v<0?0:v>1?1:v; } dirty=true; gen++; }
-static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_NOTE?2000.f:0; }
+static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_NOTE?2000.f:0; }
 static bool tray_ok(void){ if(cur!=S_APPS&&maxscroll(cur)<=0)return oy<96; return oy<76&&!caught&&s0<=.01f&&(!scrolled||(int64_t)(t0-scrolled)>900); }
 static zone_t *hit(int x,int y){ for(int i=cs->n-1;i>=0;i--){ zone_t*z=&cs->z[i]; if(x>=z->x&&x<z->x+z->w&&y>=z->y&&y<z->y+z->h)return z; } return 0; }
 static void unpress(void){ if(pressed){ pressed=false; repaint=true; } }
 void ui_touch(bool d,int x,int y){ ui_touch_at(now,d,x,y); }
 void ui_touch_cancel(void){ dn=false; if(held&&tgt>=0)settle=held; held=0; slider=0; unpress(); if(tgt>=0&&!settle)settle=-1; }
-void ui_touch_at(uint64_t at,bool d,int x,int y){ tn=at; quiet_t=now;
+void ui_touch_at(uint64_t at,bool d,int x,int y){ int nap=napp(); tn=at; quiet_t=now;
     if(d&&!dn){ dn=true; ox=lx=x;oy=ly=y;t0=tl=tn;axis=0;vel=0;slider=0; if(tgt>=0&&settle){ held=settle; settle=0; off0=off; return; } if(tgt>=0){ settle=settle?settle:1; finish(); } if(dirty||stale||cs->s!=cur){ render(cs,cur); dirty=false; repaint=true; }
         s0=cur==S_APPS?wheel:scroll[cur]; caught=cur==S_APPS&&wheel_goal>=0&&fabsf(wheel_goal-wheel)>.12f; wheel_goal=-1; wheel_v=0; grab=0; low=y; light0=M.set.light; if(cur==S_TEST){tx=x;ty=y;dirty=true;}
         for(int i=cs->n-1;i>=0;i--){ zone_t*z=&cs->z[i]; if((z->act==Z_SLIDE_LIGHT||z->act==Z_SLIDE_BUZZ||z->act==Z_SLIDE_VOL)&&x>=z->x&&x<z->x+z->w&&y>=z->y&&y<z->y+z->h)slider=z->act; }
-        zone_t*z=hit(x,y); if(z&&!slider&&cur!=S_FACE&&cur!=S_TORCH){ press=*z; pressed=repaint=true; } return; }
+        zone_t*z=hit(x,y); if(z&&z->act!=Z_APPTOUCH&&!slider&&cur!=S_FACE&&cur!=S_TORCH){ press=*z; pressed=repaint=true; } return; }
     if(dn&&held){ int dx=x-ox,dy=y-oy,al=dirx?abs(dx):abs(dy),ac=dirx?abs(dy):abs(dx); bool gone=tgt<0;
         if(d&&!gone&&al<=11&&ac<=11)return;
         if(!d&&!gone&&(held==1?off:(dirx?SW:SH)-off)<(dirx?SW:SH)*.85f){ settle=held; held=0; off0=0; dn=false; return; }
@@ -265,18 +308,19 @@ void ui_touch_at(uint64_t at,bool d,int x,int y){ tn=at; quiet_t=now;
     if(axis==2&&maxscroll(cur)>0){ scrolled=tn; return; }
     if(scrolled&&(int64_t)(t0-scrolled)<300)return;
     if(still&&(int64_t)(tn-t0)<900){ zone_t*h=hit(ox,oy); if((ox<14||ox>395)&&(int64_t)(tn-t0)<120)return;
-        if(h&&h->act!=Z_SLIDE_LIGHT&&h->act!=Z_SLIDE_BUZZ&&h->act!=Z_SLIDE_VOL){ zone_t z=*h; ui_action(UA_TICK,0); act(z); } } }
-bool ui_tick(uint64_t t){ float dt=now?(float)(t-now):0; if(dt>60)dt=60; now=t; bool show=false;
+        if(h&&h->act!=Z_SLIDE_LIGHT&&h->act!=Z_SLIDE_BUZZ&&h->act!=Z_SLIDE_VOL){ zone_t z=*h; hx=ox; hy=oy; if(z.act!=Z_APPTOUCH)ui_action(UA_TICK,0); act(z); } } }
+bool ui_tick(uint64_t t){ int nap=napp(); float dt=now?(float)(t-now):0; if(dt>60)dt=60; now=t; bool show=false;
     if(t_run&&t_end<=(int64_t)now){ t_run=false;t_left=0; if(!urgent(cur))ui_go(S_TIMEUP); ui_action(UA_BUZZ,1); dirty=true; }
     if(wheel_goal>=0){ float d=wheel_goal-wheel; d=-d; float w=.0125f,j=wheel_v+w*d,e=expf(-w*dt); wheel=wheel_goal+(d+j*dt)*e; wheel_v=(wheel_v-j*w*dt)*e; if(wheel<-.4f)wheel=-.4f; if(wheel>NAPP-.6f)wheel=NAPP-.6f; if(fabsf(wheel-wheel_goal)<.012f&&fabsf(wheel_v)<.0006f){wheel=wheel_goal;wheel_goal=-1;wheel_v=0;} dirty=true; }
     int w=(int)lroundf(wheel); if(cur==S_APPS&&w!=wheel_last)ui_action(UA_TICK,0); wheel_last=w;
+    if(r_state){ bool in=cur==S_APP||tgt==S_APP; for(int i=0;i<sp;i++)in|=stack[i]==S_APP; if(!in)app_stop(); else if(r_state==R_ON&&cur==S_APP&&tgt<0&&!dn){ int e=run_every(); if(e&&now-r_beat>=(uint64_t)e)app_do(J_TICK,0,0,0); } }
     static uint64_t beat; if((cur==S_TIMER&&t_run&&now-beat>=250)||(cur==S_WATCH&&w_run&&now-beat>=70)||(cur==S_MUSIC&&M.media.playing&&now-beat>=1000)){ beat=now;dirty=true; }
     if(tgt>=0){ show=true; if(settle){ float span=dirx?SW:SH,g=settle==1?span:0; off+=(g-off)*(1-expf(-dt/42)); if(fabsf(g-off)<3)finish(); } }
     bool sliding=tgt<0&&((cur==S_APPS&&(wheel_goal>=0||(dn&&axis==2)))||(dn&&axis==2&&maxscroll(cur)>0)); if(!sliding&&stale)dirty=true;
     if(dirty&&tgt<0){ dirty=false; if(sliding)direct=stale=true; else render(cs,cur); show=true; }
     if(repaint){ repaint=false; show=true; }
     prep=false; if(show||dn)quiet_t=now; else if(now-quiet_t>60&&nsl>2&&ahead_step())prep=true; else if(now-quiet_t>60&&nsl>2&&!live(cur)){
-        int w[]={S_APPS,S_NOTES,S_CONTROL}; if(cur!=S_FACE){ w[0]=back_to(); w[1]=cur==S_APPS?APP[wheel_last<0?0:wheel_last>=NAPP?NAPP-1:wheel_last].s:cur==S_CONTROL?S_SETTINGS:w[0]; w[2]=cur==S_CONTROL?w[0]:S_CONTROL; }
+        int w[]={S_APPS,S_NOTES,S_CONTROL}; if(cur!=S_FACE){ w[0]=back_to(); w[1]=cur==S_APPS?app_at(wheel_last).s:cur==S_CONTROL?S_SETTINGS:w[0]; w[2]=cur==S_CONTROL?w[0]:S_CONTROL; }
         for(int i=0;i<3&&i<nsl-1;i++)if(w[i]!=cur&&!live(w[i])&&!ready(w[i])){ ahead_start(w[i]); prep=true; break; }
         if(!prep&&gfx_warm())prep=true; }
     return show; }

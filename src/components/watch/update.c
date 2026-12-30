@@ -5,10 +5,9 @@
 #include "app_events.h"
 #include "net.h"
 #include "power.h"
+#include "web.h"
 #include "esp_app_desc.h"
-#include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
@@ -105,32 +104,7 @@ static esp_http_client_handle_t fetch(const char *name, int64_t *size, int *stat
 {
     char url[160];
     snprintf(url, sizeof url, "%s%s", UPDATE_BASE, name);
-    esp_http_client_config_t cfg = { .url = url, .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 15000,
-                                     .buffer_size = 4096, .buffer_size_tx = 2048, .user_agent = "ommatidion" };
-    esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    *status = 0;
-    for (int hop = 0; c && hop < 5; hop++) {
-        if (esp_http_client_open(c, 0) != ESP_OK) break;
-        *size = esp_http_client_fetch_headers(c);
-        *status = esp_http_client_get_status_code(c);
-        if (*status == 200) return c;
-        if (*status < 300 || *status >= 400 || esp_http_client_set_redirection(c) != ESP_OK) break;
-        esp_http_client_close(c);
-    }
-    if (c) esp_http_client_cleanup(c);
-    return NULL;
-}
-
-static int fill(esp_http_client_handle_t c, char *to, int n)
-{
-    int k = 0;
-    while (k < n) {
-        int r = esp_http_client_read(c, to + k, n - k);
-        if (r < 0) return -1;
-        if (!r) break;
-        k += r;
-    }
-    return k;
+    return web_open(url, size, status);
 }
 
 static int do_check(void)
@@ -140,7 +114,7 @@ static int do_check(void)
     int status;
     esp_http_client_handle_t c = fetch("latest.txt", &size, &status);
     if (!c) return status == 404 ? UPD_NO_RELEASE : UPD_NO_SERVER;
-    int n = fill(c, text, sizeof text - 1);
+    int n = web_read(c, text, sizeof text - 1);
     esp_http_client_cleanup(c);
     if (n <= 0) return UPD_LINE_CUT;
     text[n] = 0;
@@ -164,7 +138,7 @@ static int copy(esp_http_client_handle_t c, esp_ota_handle_t ota, char *buf)
     mbedtls_sha256_starts(&sha, 0);
     int done = 0, error = 0;
     while (done < want_size && !error) {
-        int n = fill(c, buf, want_size - done < CHUNK ? want_size - done : CHUNK);
+        int n = web_read(c, buf, want_size - done < CHUNK ? want_size - done : CHUNK);
         if (n <= 0) error = UPD_LINE_CUT;
         else if (esp_ota_write(ota, buf, n) != ESP_OK) error = UPD_BROKEN;
         else {

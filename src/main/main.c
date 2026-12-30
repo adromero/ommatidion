@@ -32,6 +32,8 @@
 #include "night.h"
 #include "net.h"
 #include "update.h"
+#include "store.h"
+#include "run.h"
 static const char *TAG = "main";
 static QueueHandle_t q; static bool tapping, swallow, btn, btn_long; static int64_t btn_t, woke; static int64_t restart_at, last_use, buzz_at, buzz_until; static uint32_t call_uid;
 extern const uint8_t city[] asm("_binary_city_bin_start");
@@ -118,6 +120,10 @@ void ui_action(int a, int32_t v)
     case UA_NET_FORGET: net_forget(ui_net_id()); break;
     case UA_UPDATE_CHECK: update_check(); break;
     case UA_UPDATE_GO: update_install(); break;
+    case UA_SHOP_LOOK: store_look(); break;
+    case UA_SHOP_GET: store_get(ui_items[v].id); break;
+    case UA_SHOP_DROP: store_drop(ui_items[v].id); break;
+    case UA_APP_OPEN: store_open(ui_items[v].id); break;
     case UA_BUZZ: buzz(VIB_CALL); buzz_at = ms() + 1500; buzz_until = ms() + 60000; break;
     case UA_ALARM_STOP: buzz_until = 0; break;
     case UA_CLEAR: if ((e = ns_find_hash((uint32_t)v))) { if (e->uid_valid && (e->n.flags & ANCS_FLAG_NEGATIVE)) ancs_request_action(e->n.uid, 1); ns_remove_entry(e); } sync_notes(); break;
@@ -175,6 +181,7 @@ static void event(const app_event_t *e)
     case EV_TIME_SYNC: { int32_t off = e->a != INT32_MIN ? e->a : wclock_tz_offset_min(); wclock_set_tz_offset_min(off); wclock_set_utc((time_t)(e->t - (int64_t)off * 60)); sync_slow(); ui_dirty(); break; }
     case EV_MEDIA: sync_media(); ui_dirty(); break;
     case EV_WIFI: sync_net(); break;
+    case EV_SD: if (e->a == 2) { buzz(VIB_NOTIF); break; } if (e->a == 1) store_opened(); store_sync(); break;
     case EV_OTA: { update_info_t u; update_get(&u); sync_net(); if (u.state == UPD_READY && !restart_at) { restart_at = ms() + 1500; wake(); } last_use = ms(); break; }
     case EV_APP: if (e->a == 1 && !btn) { btn = true; btn_long = false; btn_t = ms(); } break;
     case EV_TOUCH_INT: if (display_tap_begin()) tapping = true; break;
@@ -214,6 +221,7 @@ static void app(void *arg)
 #ifdef NIGHT_TEST
         night_tick(ms());
 #endif
+        if (ui_app_open() && run_data_changed()) store_save(run_data());
         if (btn) btn_poll();
         if (!display_is_on() && motion_raise_watching() && motion_raise_poll()) wake();
         if (tapping) { int r = display_tap_poll(); if (r) tapping = false; if (r == 1) wake(); }
@@ -236,7 +244,7 @@ void app_main(void)
     update_boot(); ble_diag_boot(); ESP_ERROR_CHECK(i2c_bus_init()); ESP_ERROR_CHECK(power_init()); if (wclock_init() != ESP_OK) ESP_LOGE(TAG, "clock chip missing");
     if (M.set.buzz) haptic_level(M.set.buzz);
     ancs_module_init(); ESP_ERROR_CHECK(display_init());
-    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init();
+    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); store_begin();
     power_update(); sync_slow(); if (M.set.phone_on) ble_start();
     ESP_LOGI(TAG, "ready, %u KB internal memory free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     xTaskCreatePinnedToCore(app, "app", 10240, NULL, 5, NULL, 1);

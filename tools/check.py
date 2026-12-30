@@ -3,6 +3,8 @@ import re
 import subprocess
 import sys
 
+
+from apps import index
 from strip_comments import strip
 
 BAD = {
@@ -11,7 +13,7 @@ BAD = {
     'email': r'[\w.+-]+@(?!users\.noreply)[\w-]+\.(?:com|net|org|io)\b',
     'secret': r'gh[pousr]_\w{20,}|github_pat_\w+|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}',
 }
-VENDOR = ('src/components/bhy2/',)
+VENDOR = ('src/components/bhy2/', 'src/components/lua/')
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 listed = subprocess.run(['git', 'ls-files', '-co', '--exclude-standard'], cwd=root, capture_output=True, text=True, check=True)
 extra = [x.strip() for x in open(os.path.join(root, 'notes', 'private-words.txt'), encoding='utf-8')] if os.path.exists(os.path.join(root, 'notes', 'private-words.txt')) else []
@@ -31,5 +33,9 @@ for name in sorted(set(listed.stdout.splitlines())):
         found.append('large file')
     for k in found:
         print(f'{name}: {k}')
+        bad = 1
+with open(os.path.join(root, "apps", "index.txt"), newline="") as f:
+    if f.read() != index():
+        print("apps/index.txt is out of date: run tools/apps.py")
         bad = 1
 sys.exit(bad)

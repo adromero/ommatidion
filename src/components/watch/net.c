@@ -18,7 +18,7 @@
 #define LINGER_MS 15000
 #define RETRY_MS  20000
 
-enum { GOT_IP = 1, LOST = 2 };
+enum { GOT_IP = 1, LOST = 2, READY = 4 };
 enum { DO_SCAN = 1, DO_JOIN = 2, DO_LEAVE = 4 };
 
 typedef struct { char ssid[33], key[65]; } saved_t;
@@ -228,6 +228,8 @@ static void auto_join(void)
 static void run(void *arg)
 {
     int64_t idle = 0, next = 0;
+    restore();
+    xEventGroupSetBits(bits, READY);
     for (;;) {
         ulTaskNotifyTake(pdTRUE, !radio && !holders ? portMAX_DELAY : pdMS_TO_TICKS(1000));
         int64_t now = now_ms();
@@ -278,9 +280,9 @@ static void begin(void)
     lock = xSemaphoreCreateMutex();
     bits = xEventGroupCreate();
     assert(lock && bits);
-    restore();
     xTaskCreatePinnedToCore(run, "net", 4608, NULL, 4, &task, 0);
     assert(task);
+    xEventGroupWaitBits(bits, READY, pdFALSE, pdFALSE, portMAX_DELAY);
 }
 
 static void ask(uint32_t what)

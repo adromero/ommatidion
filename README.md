@@ -10,6 +10,7 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Touch, button and raise to wake
 - Steps, stopwatch, timer, calculator, torch
 - Wi-Fi, with up to 6 saved networks
+- Apps from this repository, kept on the SD card ([write one](docs/apps.md))
 - Wireless updates, with a return to the old version if the new one does not start
 
 Not there yet: weather, GPS, LoRa, sound, an Android companion.
@@ -31,6 +32,7 @@ See [docs/building.md](docs/building.md). Board details are in [docs/hardware-no
 ## Credits
 - [twatch-ultra](https://github.com/armSeb/twatch-ultra) by armSeb and contributors (MIT): the hardware drivers and iPhone link started from this project. License: `src/components/watch/LICENSE-twatch-ultra.txt`
 - [BHY2 SensorAPI](https://github.com/boschsensortec/BHY2_SensorAPI) and motion sensor firmware by Bosch Sensortec (BSD-3-Clause): `src/components/bhy2`
+- [Lua](https://www.lua.org) 5.5 by PUC-Rio (MIT): `src/components/lua`
 - [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif (Apache-2.0)
 - Pin assignments: [LilyGoLib](https://github.com/Xinyuan-LilyGO/LilyGoLib) (MIT)
 

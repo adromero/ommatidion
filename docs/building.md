@@ -13,6 +13,8 @@ On Windows, `build.ps1 build` does the same from any PowerShell window. Set `IDF
 - `src/components/face`: screens, lettering and gestures. Plain C, no hardware.
 - `src/components/watch`: drivers, iPhone link, Wi-Fi, updates.
 - `src/components/bhy2`: Bosch motion sensor library.
+- `src/components/run`: runs Lua apps. `src/components/lua` is Lua itself.
+- `apps`: the downloadable apps and their list.
 - `src/main`: start-up, buttons, sleep, notifications.
 - `src/host`: tests that run on a computer.
 

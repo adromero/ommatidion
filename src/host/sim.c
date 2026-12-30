@@ -1,14 +1,19 @@
 #include "ui.h"
+#include "run.h"
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-static uint16_t pic[6][SW*SH+512],out[SW*SH],city[SW*SH]; static int bad,acts[64]; static const char*nm;
+static uint16_t pic[6][SW*SH+512],out[SW*SH],city[SW*SH]; static int bad,acts[64]; static const char*nm; static int32_t last_arg;
 static struct{int x,y,w,h;char s[64];}q[64]; static int nq;
-void ui_action(int x,int32_t v){ acts[x]++; if(x==UA_CLEAR_ALL)M.notes=0; if(x==UA_CLEAR&&M.notes){ for(int i=0;i<M.notes;i++)if((int32_t)M.note[i].id==v){ memmove(&M.note[i],&M.note[i+1],(M.notes-1-i)*sizeof*M.note);M.notes--;break;} } }
+void ui_action(int x,int32_t v){ acts[x]++; last_arg=v; if(x==UA_CLEAR_ALL)M.notes=0; if(x==UA_CLEAR&&M.notes){ for(int i=0;i<M.notes;i++)if((int32_t)M.note[i].id==v){ memmove(&M.note[i],&M.note[i+1],(M.notes-1-i)*sizeof*M.note);M.notes--;break;} } }
 static bool inside(int x,int y){ float X=x<84?84:x>325?325:x,Y=y<84?84:y>417?417:y; if(x<7||y<7||x>402||y>494)return false; return hypotf(x-X,y-Y)<=77||(X==x||Y==y); }
 static bool chk; static void hook(int x,int y,int w,int h,const char*s){ if(!chk)return; if(!inside(x,y)||!inside(x+w,y)||!inside(x,y+h)||!inside(x+w,y+h)){ printf("%s: CUT \"%s\" at %d,%d %dx%d\n",nm,s,x,y,w,h);bad++; } if(h<20){printf("%s: SMALL %s\n",nm,s);bad++;}
   for(int i=0;i<nq;i++)if(!(x==q[i].x&&y==q[i].y&&!strncmp(s,q[i].s,63))&&x<q[i].x+q[i].w-2&&q[i].x<x+w-2&&y<q[i].y+q[i].h-2&&q[i].y<y+h-2){printf("%s: OVERLAP \"%s\" / \"%s\"\n",nm,s,q[i].s);bad++;} if(nq<64){q[nq].x=x;q[nq].y=y;q[nq].w=w;q[nq].h=h;snprintf(q[nq++].s,64,"%s",s);} }
+static int64_t us(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec*1000000ll+t.tv_nsec/1000; }
+static int buzzes; static void buzz(void){ buzzes++; } static uint32_t dice(void){ return (uint32_t)rand(); } static void clk(int*h,int*m,int*s,int*b){ *h=14;*m=27;*s=5;*b=82; }
+static const run_port_t PORT={realloc,free,us,dice,buzz,clk};
 static uint64_t T=1000; static void run(int n){ while(n--){ T+=16; ui_tick(T); } }
 static void save(const char*f){ ui_rows(out,0,SH); FILE*o=fopen(f,"wb"); fwrite(out,2,SW*SH,o); fclose(o); }
 static void tap(int x,int y){ ui_touch(true,x,y); run(3); ui_touch(false,x,y); run(50); }
@@ -18,8 +23,9 @@ static void data(void){ memset(&M,0,sizeof M); M.year=2026;M.mon=12;M.day=29;M.w
   const char*F[]={"Mara","Calendar","Mi\xc3\xa9rcoles Group Chat With Long Name","Mail","Dad","Bank"},*X[]={"Running late. Save me a seat by the window? \xf0\x9f\x98\x80\xf0\x9f\x98\x80","Team call in 10 minutes","\xc2\xbfQu\xc3\xa9 tal? Nos vemos ma\xc3\xb1""ana. This one is long enough to need scrolling on the watch because it keeps going, and going, and going. The end is here.","Your order shipped","\xe2\x80\x9cOk\xe2\x80\x9d","Spent $42.10 at Corner Cafe"}; uint8_t K[]={0,3,0,2,1,4};
   for(int i=0;i<6;i++){ ui_note_t*n=&M.note[i]; n->id=100+i; gfx_plain(n->from,40,F[i]); gfx_plain(n->text,220,X[i]); strcpy(n->app,"MESSAGES"); n->kind=K[i]; n->hh=14-i;n->mm=26;n->live=n->can_clear=true; if(i==4){n->can_yes=true;strcpy(n->yes,"DIAL");} } M.notes=6;
   M.media.on=M.media.playing=true; strcpy(M.media.title,"NIGHT BUS TO THE HARBOR (LIVE)"); strcpy(M.media.artist,"PALE HARBOR"); M.media.pos=108;M.media.len=256;M.media.vol=.6f; strcpy(M.caller,"MARA"); { static const char*A[]={"Harbor 24","Corner Cafe","Upstairs","Library","A Very Long Network Name Indeed 5G","xfinity"}; for(int i=0;i<6;i++){ ui_ap_t*a=&M.net.ap[i]; snprintf(a->id,33,"%s",A[i]); gfx_plain(a->name,34,A[i]); a->bars=4-i/2; a->lock=i!=3; a->saved=i==0; } M.net.n=6; strcpy(M.net.id,"Harbor 24"); M.net.state=W_UP; } M.upd.state=U_FOUND; strcpy(M.upd.version,"0.2.1"); M.call_id=9;M.call_yes=M.call_no=true;M.passkey=48291; }
-int main(int c,char**v){ FILE*f=fopen(v[1],"rb"); if(!f||fread(city,2,SW*SH,f)!=SW*SH)return 2; ui_city=city; char p[300]; uint16_t*pp[6]; for(int k=0;k<6;k++){ pp[k]=pic[k]; for(int i=0;i<256;i++)pic[k][SW*SH+i]=0xBEEF; }
-  data(); static uint16_t rows[2][SW*16]; ui_init(pp,c>4&&atoi(v[4])%2?2:6,rows[0],rows[1]); gfx_text_hook=hook; static const char*N[]={"face","notes","note","apps","control","music","timer","timeup","watch","steps","torch","calc","settings","display","alerts","phone","power","about","test","call","passkey","wifi","keys","net","update"};
+static void items(void){ static const char*N[]={"TALLY","DICE","LIGHTS OUT","LONGEST NAME X","WEATHER"}; ui_item_count=5; for(int i=0;i<5;i++){ ui_item_t*a=&ui_items[i]; memset(a,0,sizeof*a); snprintf(a->id,17,"app%d",i); strcpy(a->name,N[i]); strcpy(a->about,"TURN EVERY LIGHT OFF. EACH TAP ALSO FLIPS ITS NEIGHBORS."); a->color=2+i%4; a->here=i<3; a->version=i<3; a->latest=1+(i==1); } M.shop.card=true; }
+int main(int c,char**v){ run_init(&PORT); items(); FILE*f=fopen(v[1],"rb"); if(!f||fread(city,2,SW*SH,f)!=SW*SH)return 2; ui_city=city; char p[300]; uint16_t*pp[6]; for(int k=0;k<6;k++){ pp[k]=pic[k]; for(int i=0;i<256;i++)pic[k][SW*SH+i]=0xBEEF; }
+  data(); static uint16_t rows[2][SW*16]; ui_init(pp,c>4&&atoi(v[4])%2?2:6,rows[0],rows[1]); gfx_text_hook=hook; static const char*N[]={"face","notes","note","apps","control","music","timer","timeup","watch","steps","torch","calc","settings","display","alerts","phone","power","about","test","call","passkey","wifi","keys","net","update","shop","item","app"};
   int part=atoi(v[3]),seed=c>4?atoi(v[4]):7;
   if(part==1)for(int s=0;s<S_COUNT;s++){ run(2); nm=N[s]; if(s==S_NOTE)ui_open_note(102); else if(s==S_FACE)ui_home(); else ui_go(s); nq=0; chk=true; ui_dirty(); T+=16; ui_tick(T); chk=false; snprintf(p,300,"%s/%02d-%s.raw",v[2],s,nm); save(p); if(s==S_NOTE)for(int i=0;i<3;i++)swipe(200,340,200,140);
     if(s==S_APPS){ ui_touch(true,200,300); int y=300; for(int k=0;k<60;k++){ y-=11; ui_touch(true,200,y); nq=0; chk=k%7==0; T+=16; ui_tick(T); chk=false; if(k==9){ snprintf(p,300,"%s/91-apps-moving.raw",v[2]); save(p); } } ui_touch(false,200,y); run(80); } }
