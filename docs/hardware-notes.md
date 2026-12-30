@@ -16,3 +16,5 @@
 - Motion sensor firmware has no any-motion trigger, so raise to wake polls it.
 - SD card and LoRa chip share wires. With the LoRa chip unpowered, about 7 % of card reads fail at 20 MHz. Power it while the card is in use.
 - The battery gauge has no current reading, and its percentage can stay still for hours.
+- LoRa antenna switch (XL9555 pin 11): high is the built-in antenna. Measured 8 to 10 dB stronger than low on 870 to 892 MHz cell signals.
+- GNSS sends each second's position first and the satellites after it. Read the whole burst before sleeping.

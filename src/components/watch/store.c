@@ -5,10 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "app_events.h"
 #include "card.h"
+#include "gps.h"
 #include "net.h"
 #include "power.h"
 #include "run.h"
@@ -31,10 +34,11 @@
 #define HOME CARD_ROOT "/ommatidion"
 #define APPS HOME "/apps"
 #define DATA HOME "/data"
+#define WALKS HOME "/walks"
 #define MOST 65536
 #define INDEX_MOST 8192
 
-enum { DO_SCAN, DO_LOOK, DO_GET, DO_DROP, DO_OPEN };
+enum { DO_SCAN, DO_LOOK, DO_GET, DO_DROP, DO_OPEN, DO_WALK };
 enum { E_NONE, E_NO_WIFI, E_NO_ANSWER, E_BAD_COPY, E_NO_CARD, E_FULL, E_CARD };
 typedef struct { int what; char id[17]; } order_t;
 
@@ -345,6 +349,44 @@ static void open_app(const char *id)
     app_post_simple(EV_SD, 1);
 }
 
+static bool walk_once(const char *path, int n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Ommatidion\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n", f);
+    gps_point_t p;
+    for (int i = 0; i < n && gps_point(i, &p); i++) {
+        struct tm t;
+        time_t at = p.t;
+        gmtime_r(&at, &t);
+        fprintf(f, "<trkpt lat=\"%.6f\" lon=\"%.6f\">", p.lat, p.lon);
+        if (!isnan(p.alt)) fprintf(f, "<ele>%.1f</ele>", p.alt);
+        if (t.tm_year > 120) fprintf(f, "<time>%04d-%02d-%02dT%02d:%02d:%02dZ</time>", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+        fputs("</trkpt>\n", f);
+    }
+    fputs("</trkseg></trk></gpx>\n", f);
+    bool ok = !ferror(f);
+    return fclose(f) == 0 && ok;
+}
+
+static void save_walk(void)
+{
+    int n = gps_points();
+    gps_point_t p;
+    M.gps.saved = 0;
+    if (n < 2 || !gps_point(0, &p)) return;
+    char path[64];
+    struct tm t;
+    time_t at = p.t;
+    gmtime_r(&at, &t);
+    strftime(path, sizeof path, WALKS "/%Y%m%d-%H%M%S.gpx", &t);
+    bool ok = open_card();
+    if (ok) mkdir(WALKS, 0777);
+    for (int go = 0; ok && !walk_once(path, n); go++) ok = again(go);
+    M.gps.saved = ok ? 1 : 2;
+    ESP_LOGI(TAG, "walk of %d points %s", n, ok ? "saved" : "NOT saved");
+}
+
 static void run_store(void *arg)
 {
     order_t o;
@@ -377,6 +419,7 @@ static void run_store(void *arg)
         }
         if (o.what == DO_DROP) error = drop(o.id);
         if (o.what == DO_OPEN) open_app(o.id);
+        if (o.what == DO_WALK) save_walk();
         if (o.what == DO_LOOK || o.what == DO_GET) {
             net_hold(NET_FOR_STORE, false);
             ESP_LOGI(TAG, "%s done, error %d, %d listed, %u bytes of stack left", o.what == DO_GET ? "get" : "look", error, count, (unsigned)uxTaskGetStackHighWaterMark(NULL));
@@ -399,6 +442,8 @@ void store_look(void) { if (state == H_IDLE) ask(DO_LOOK, NULL); }
 void store_get(const char *id) { if (state == H_IDLE) ask(DO_GET, id); }
 void store_drop(const char *id) { ask(DO_DROP, id); }
 void store_open(const char *id) { ask(DO_OPEN, id); }
+
+void store_walk(void) { ask(DO_WALK, NULL); }
 
 void store_save(const char *text)
 {

@@ -11,9 +11,11 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Steps, stopwatch, timer, calculator, torch
 - Wi-Fi, with up to 6 saved networks
 - Apps from this repository, kept on the SD card ([write one](docs/apps.md))
+- GPS: position, speed, height, and walks saved to the SD card as GPX files
+- LoRa: public text messages with nearby [Meshtastic](https://meshtastic.org) radios, no phone or Wi-Fi needed
 - Wireless updates, with a return to the old version if the new one does not start
 
-Not there yet: weather, GPS, LoRa, sound, an Android companion.
+Not there yet: weather, sound, an iPhone companion, an Android companion.
 
 ## Install
 **With [Launcher](https://github.com/bmorcelli/Launcher):** copy `ommatidion.bin` from the latest release to an SD card and install it from there. Launcher makes one slot, and wireless updates need two, so install new versions through Launcher too.
@@ -26,6 +28,9 @@ Not there yet: weather, GPS, LoRa, sound, an Android companion.
 
 The watch downloads from this repository's latest release over HTTPS and checks the file before using it. Wi-Fi is on only while it is needed. Saved passwords are stored on the watch without encryption.
 
+## Radio
+The radio is off until you turn it on. It uses Meshtastic's default public channel, LongFast, on the US frequency 906.875 MHz. Use it only where that band is allowed. Anyone nearby can read what you send. The watch sends its texts and a generated name, never its position. It does not pass on other people's messages, and private Meshtastic messages are not supported.
+
 ## Build
 See [docs/building.md](docs/building.md). Board details are in [docs/hardware-notes.md](docs/hardware-notes.md).
 
@@ -36,4 +41,4 @@ See [docs/building.md](docs/building.md). Board details are in [docs/hardware-no
 - [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif (Apache-2.0)
 - Pin assignments: [LilyGoLib](https://github.com/Xinyuan-LilyGO/LilyGoLib) (MIT)
 
-MIT licensed. Not affiliated with LilyGo or Apple.
+MIT licensed. Not affiliated with LilyGo, Apple or Meshtastic.

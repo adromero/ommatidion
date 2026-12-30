@@ -7,5 +7,6 @@ void store_drop(const char *id);
 void store_open(const char *id);
 void store_save(const char *data);
 void store_sync(void);
+void store_walk(void);
 void store_opened(void);
 void store_exec(void (*f)(void *), void *arg);

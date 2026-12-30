@@ -7,8 +7,9 @@ F="components/face/gfx.c components/face/ui.c components/run/run.c $1/l*.o"
 "$PY" -m ziglang cc -O1 -g $D $F host/apps.c -o "$1/apps.exe" || exit 1
 "$1/apps.exe" "$1" ../apps/*.lua > "$1/log-apps.txt" 2>&1
 "$PY" -m ziglang cc -O1 -Wall -Icomponents/watch host/raise.c -o "$1/raise.exe" && "$1/raise.exe" > "$1/log-raise.txt" 2>&1
+"$PY" -m ziglang cc -O1 -g -Wall -fsanitize=undefined -fno-sanitize-trap=undefined -Icomponents/watch host/wire.c components/watch/wire.c components/watch/nmea.c -o "$1/wire.exe" && "$1/wire.exe" > "$1/log-wire.txt" 2>&1
 for a in "1" "2" "3 7" "3 8" "3 9" "3 10"; do "$1/sim.exe" main/city.bin "$1/raw" $a > "$1/log-$(echo $a|tr ' ' '-').txt" 2>&1 & done; wait
 for f in "$1"/log-*.txt; do tail -15 "$f"; done
 n=$(grep -l "problems: 0$" "$1"/log-*.txt | wc -l); 
 "$PY" host/sheet.py "$1/raw" "$1/sheet.png"
-[ "$n" -eq 8 ] || { echo "FAILED: only $n of 8 parts passed"; exit 1; }
+[ "$n" -eq 9 ] || { echo "FAILED: only $n of 9 parts passed"; exit 1; }

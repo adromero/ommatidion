@@ -1,17 +1,24 @@
 #pragma once
 #include "gfx.h"
-enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_COUNT };
-enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN };
+enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_COUNT };
+enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ };
 enum { N_TEXT,N_MISSED,N_MAIL,N_DATE,N_OTHER };
 enum { P_OFF,P_WAIT,P_JOINING,P_READY };
 typedef struct { uint32_t id; char from[40],text[220],app[24]; uint8_t kind; int8_t hh,mm; bool live,can_clear,can_yes; char yes[20]; } ui_note_t;
-typedef struct { uint8_t light,buzz,sleep_s; bool raise,glass,h24,quiet,saver,phone_on; uint8_t touch; } ui_set_t;
+typedef struct { uint8_t light,buzz,sleep_s; bool raise,glass,h24,quiet,saver,phone_on; uint8_t touch; bool radio; } ui_set_t;
 enum { W_OFF,W_LOOKING,W_IDLE,W_JOINING,W_UP };
 enum { U_IDLE,U_CHECKING,U_CURRENT,U_FOUND,U_LOADING,U_READY,U_FAILED };
 typedef struct { char id[33],name[34]; uint8_t bars; bool lock,saved; } ui_ap_t;
 enum { H_IDLE,H_LOOKING,H_GETTING };
 typedef struct { char id[17],name[21],about[65]; uint8_t color; bool here; int version,latest; uint32_t size; } ui_item_t;
 #define ITEMS_MAX 24
+enum { RS_OFF,RS_STARTING,RS_ON,RS_FAILED };
+enum { PS_WAITING,PS_SENT,PS_HEARD,PS_ALONE };
+#define POSTS_MAX 24
+#define PEERS_MAX 40
+typedef struct { uint32_t id; char from[40],text[204]; int8_t hh,mm; uint8_t state,hops; bool mine,direct; } ui_post_t;
+typedef struct { char name[40]; uint8_t hops; int ago_min; float far_m; } ui_peer_t;
+extern ui_post_t ui_posts[POSTS_MAX]; extern ui_peer_t ui_peers[PEERS_MAX]; extern int ui_post_n,ui_peer_n;
 #define APS_MAX 16
 #define NOTES_MAX 20
 typedef struct {
@@ -22,6 +29,8 @@ typedef struct {
     struct { int state,error; char id[33]; ui_ap_t ap[APS_MAX]; int n; } net;
     struct { int state,error,percent; char version[16]; bool went_back; } upd;
     struct { int state,error,percent; bool card; } shop;
+    struct { bool on,seen,fix,walking; double lat,lon; float alt_m,kmh,hdop,walk_m; int used,view,on_s,walk_s,saved; uint8_t snr[12]; } gps;
+    struct { int state,fresh,heard; } radio;
     ui_set_t set;
 } ui_model_t;
 extern ui_model_t M;
@@ -34,6 +43,7 @@ void ui_touch_at(uint64_t ms,bool down,int x,int y);
 void ui_touch_cancel(void);
 const char *ui_net_id(void);
 const char *ui_net_key(void);
+const char *ui_say_text(void);
 int  ui_wants_net(void);
 extern ui_item_t ui_items[ITEMS_MAX]; extern int ui_item_count;
 extern void (*ui_exec)(void (*f)(void *),void *arg);

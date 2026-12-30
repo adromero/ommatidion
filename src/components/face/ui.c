@@ -12,7 +12,7 @@ static uint32_t note_id; static float scroll[S_COUNT]; static float wheel,wheel_
 typedef struct { int16_t x,y,w,h; int act; int32_t arg; } zone_t;
 typedef struct { uint16_t*fb; int s,n; uint32_t g,use; zone_t z[40]; } slot_t;
 static slot_t sl[6],*cs=sl,*ts; static __thread slot_t *rs; static int nsl; static uint32_t gen=1,uses; static zone_t press; static bool pressed,repaint; static uint64_t quiet_t;
-enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH };
+enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH,Z_POST,Z_PICK,Z_WNEXT };
 enum { T_QUIET,T_SAVER,T_PHONE,T_RAISE,T_GLASS,T_H24,T_TOUCH };
 static void zone(int x,int y,int w,int h,int act,int32_t arg){ if(rs&&rs->n<40) rs->z[rs->n++]=(zone_t){x,y,w,h,act,arg}; }
 static int64_t t_end=-1; static int32_t t_left=0,t_len=600000; static bool t_run;
@@ -42,14 +42,23 @@ static int wrap(int x,int y,int h,int lh,const char*s,int maxw,int skip,int maxl
     while(*s){ int k=0,lastsp=-1; while(s[k]&&k<46){ ln[k]=s[k]; ln[k+1]=0; if(s[k]==' ')lastsp=k; if(gfx_text_w(ln,h)>maxw)break; k++; }
         int cut=s[k]&&s[k]!=' '?(lastsp>0?lastsp:k):k; if(cut<1)cut=1; ln[cut]=0; if(n>=skip&&n<skip+maxl)gfx_text(x,y+(n-skip)*lh,h,ln,AL,c); n++; s+=cut; while(*s==' ')s++; }
     return n; }
-static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"GET APPS",S_SHOP,C_B},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
+static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"RADIO",S_RADIO,C_R},{"GPS",S_GPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"GET APPS",S_SHOP,C_B},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
 #define NBASE ((int)(sizeof APP/sizeof*APP))
 #define NTAIL 3
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
 EXT_RAM_BSS_ATTR
 #endif
-ui_item_t ui_items[ITEMS_MAX]; int ui_item_count; static const rgb_t RC[]={C_BG,C_P,C_G,C_B,C_R,C_A,C_D,C_DK};
+ui_item_t ui_items[ITEMS_MAX]; int ui_item_count;
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
+ui_post_t ui_posts[POSTS_MAX]; int ui_post_n,ui_peer_n;
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
+ui_peer_t ui_peers[PEERS_MAX];
+ static const rgb_t RC[]={C_BG,C_P,C_G,C_B,C_R,C_A,C_D,C_DK};
 typedef struct { const char*n; int s,arg; rgb_t c; } entry_t;
 static int nhere(void){ int n=0; for(int i=0;i<ui_item_count;i++)n+=ui_items[i].here; return n; }
 static int napp(void){ return NBASE+nhere(); }
@@ -59,7 +68,7 @@ static void s_face(void){
     if(ui_city)gfx_image(ui_city); else gfx_clear();
     if(M.time_ok){ mid(86,92,clk(M.hh,M.mm),C_P); mid(206,24,fm("%s %d   %d%%",WD[M.wday%7],M.day,M.batt),M.batt<=15?C_R:C_P); }
     else { mid(110,44,"SET TIME",C_P); mid(206,24,"PAIR YOUR PHONE",C_A); }
-    if(M.notes)mid(440,22,fm("%d WAITING",M.notes),C_A); else if(M.phone!=P_READY)mid(440,20,"NO PHONE",C_HINT);
+    if(M.notes)mid(440,22,fm("%d WAITING",M.notes),C_A); else if(M.radio.fresh){ mid(440,22,fm("%d BY RADIO",M.radio.fresh),C_R); zone(60,420,290,82,Z_GO,S_RADIO); return; } else if(M.phone!=P_READY)mid(440,20,"NO PHONE",C_HINT);
     zone(60,420,290,82,Z_GO,S_NOTES); }
 static void s_notes(void){
     gfx_clear(); gfx_ghost();
@@ -83,7 +92,7 @@ static void s_apps(void){ int nap=napp();
         if(y+30>162&&y<304){ gfx_clip(162,304); gfx_text(x,y,30,app_at(i).n,AL,C_INK); if(y<162){ gfx_clip(0,162); gfx_text(x,y,30,app_at(i).n,AL,c); } if(y+30>304){ gfx_clip(304,SH); gfx_text(x,y,30,app_at(i).n,AL,c); } gfx_clip(0,SH); } else gfx_text(x,y,30,app_at(i).n,AL,c);
         if(i!=sel)zone(0,cy-29,SW,58,Z_WHEEL,i); }
     if(fabsf(sel-wheel)<.2f){ const char*sub="";
-    switch(app_at(sel).s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; case S_SHOP:sub="FROM GITHUB";break; default:sub="OPEN"; }
+    switch(app_at(sel).s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; case S_SHOP:sub="FROM GITHUB";break; case S_RADIO:sub=M.radio.fresh?fm("%d NEW",M.radio.fresh):M.radio.state==RS_ON?"LISTENING":"OFF";break; case S_GPS:sub=M.gps.walking?"RECORDING":!M.gps.on?"OFF":M.gps.fix?"FOUND":"LOOKING";break; default:sub="OPEN"; }
     gfx_text(54,254,24,sub,AL,C_INK); } entry_t e=app_at(sel); if(e.s==S_APP)zone(0,162,SW,142,Z_RUN,e.arg); else zone(0,162,SW,142,Z_GO,e.s); }
 static void tile(int n,const char*t,bool on,rgb_t c,int act,int32_t arg){ int x=n%2?207:0,y=66+n/2*86; if(on)gfx_rect(x,y,203,82,c); else gfx_line(x+(n%2?0:30),y+81,x+(n%2?173:203),y+81,2.6f,c); gfx_text(n%2?232:44,y+28,26,t,AL,on?C_INK:c); zone(x,y,203,84,act,arg); }
 static void s_control(void){ gfx_clear(); gfx_ghost();
@@ -127,8 +136,8 @@ static int tx=-1,ty; static void s_test(void){ gfx_rect(0,0,SW,SH,0); static con
 static void s_call(void){ gfx_clear(); gfx_ghost(); mid(70,24,"CALLING",C_G); gfx_text_fit(205,150,gfx_text_w(M.caller,40)<330?40:28,M.caller,AC,C_P,340); static const int8_t H[]={8,14,30,12,40,22,52,18,36,60,28,44,16,34,10,24,8}; for(int i=0;i<17;i++)gfx_line(77+i*16,280-H[i]/2,77+i*16,280+H[i]/2,3,C_A);
     if(M.call_no){ gfx_rect(0,372,203,96,C_R); gfx_text(112,407,25,"REFUSE",AC,C_INK); zone(0,360,205,142,Z_CALL,0); } if(M.call_yes){ gfx_rect(207,372,203,96,C_G); gfx_text(298,407,25,"ANSWER",AC,C_INK); zone(205,360,205,142,Z_CALL,1); } }
 static void s_passkey(void){ gfx_clear(); gfx_ghost(); mid(70,24,"TYPE ON PHONE",C_G); mid(180,52,fm("%03d %03d",(int)(M.passkey/1000),(int)(M.passkey%1000)),C_P); mid(290,22,"KEEP PHONES CLOSE",C_HINT); one("CLOSE",Z_BACK,0,C_R); }
-static char net_id[33],net_name[34],k_buf[65]; static int k_set=-1;
-const char *ui_net_id(void){ return net_id; } const char *ui_net_key(void){ return k_buf; }
+static char net_id[33],net_name[34],k_buf[161]; static int k_set=-1;
+const char *ui_net_id(void){ return net_id; } const char *ui_net_key(void){ return k_buf; } const char *ui_say_text(void){ return k_buf; }
 static const char *const KS[12]={"abcABC","defDEF","ghiGHI","jklJKL","mnoMNO","pqrsPQRS","tuvTUV","wxyzWXYZ","1234567890",".-_!?,:;'\"/\\","@#$%&*+=()<>","[]{}|~^` "};
 static const char *const KN[12]={"ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","123",".-_?!","@#$%","[ ]{ }"};
 static ui_ap_t *ap_find(const char*id){ for(int i=0;i<M.net.n;i++)if(!strcmp(M.net.ap[i].id,id))return &M.net.ap[i]; return 0; }
@@ -139,14 +148,15 @@ static void s_wifi(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_WIFI],fi
     for(int i=first;i<M.net.n&&i<first+5;i++){ int y=92+i*62-o; const ui_ap_t*a=&M.net.ap[i]; if(y>=70&&y<=336)row(y,62,a->name,net_word(a),C_B,net_here(a->id)&&M.net.state>=W_JOINING,Z_NET,i); }
     gfx_rect(0,0,SW,84,C_BG); head("WI-FI",M.net.state==W_UP?"ON":M.net.state==W_JOINING?"JOINING":M.net.state==W_IDLE?"":"LOOKING",C_B); gfx_rect(0,384,SW,118,C_BG); one("LOOK AGAIN",UA_NET_SCAN,0,C_B); }
 static const char *shown(const char*s){ static __thread char o[66]; int k=0; for(;*s&&k<65;s++)o[k++]=*s=='0'?1:*s==' '?2:*s; o[k]=0; return o; }
-static void s_keys(void){ gfx_clear(); gfx_ghost(); gfx_text_fit(205,38,22,net_name,AC,C_B,270);
-    gfx_rect(44,74,322,52,C_DK); const char*t=shown(k_buf); while(*t&&gfx_text_w(t,26)>280)t++; if(*t)gfx_text(56,86,26,t,AL,C_P); int x=56+(*t?gfx_text_w(t,26)+8:0); gfx_rect(x,84,12,32,C_A);
-    if(!*k_buf)gfx_text(84,90,20,"PASSWORD",AL,C_HINT);
-    if(k_set<0){ for(int i=0;i<12;i++){ int kx=i%3*137,y=134+i/3*62; gfx_rect(kx,y,134,58,C_DK); gfx_text(kx+67,y+18,22,KN[i],AC,i<8?C_P:C_A); zone(kx,y,137,62,Z_KSET,i); }
-        two("DELETE",Z_KDEL,0,C_R,"JOIN",Z_KJOIN,0,C_B); return; }
+static void keys(bool say){ gfx_clear(); gfx_ghost(); gfx_text_fit(205,38,22,say?"YOUR TEXT":net_name,AC,C_B,270);
+    gfx_rect(44,74,322,52,C_DK); int kl=(int)strlen(k_buf); const char*t=shown(k_buf+(kl>60?kl-60:0)); while(*t&&gfx_text_w(t,26)>280)t++; if(*t)gfx_text(56,86,26,t,AL,C_P); int x=56+(*t?gfx_text_w(t,26)+8:0); gfx_rect(x,84,12,32,C_A);
+    if(!*k_buf)gfx_text(84,90,20,say?"PICK LETTERS":"PASSWORD",AL,C_HINT);
+    if(k_set<0){ for(int i=0;i<12;i++){ int kx=i%3*137,y=134+i/3*62; gfx_rect(kx,y,134,58,C_DK); gfx_text(kx+67,y+18,22,say&&i==11?"SPACE":KN[i],AC,i<8?C_P:C_A); if(say&&i==11)zone(kx,y,137,62,Z_KEYIN,' '); else zone(kx,y,137,62,Z_KSET,i); }
+        two("DELETE",Z_KDEL,0,C_R,say?"NEXT":"JOIN",say?Z_WNEXT:Z_KJOIN,0,C_B); return; }
     const char*s=KS[k_set]; int n=(int)strlen(s),c=k_set<8?n/2:k_set==8?5:n>9?4:3,rows=(n+c-1)/c,h=248/rows; if(h>124)h=124;
     for(int i=0;i<n;i++){ int kx=i%c*SW/c,kw=SW/c,y=134+i/c*h; char b[2]={s[i],0}; gfx_rect(kx,y,kw-3,h-4,C_DK); gfx_text(kx+kw/2,y+h/2-17,32,shown(b),AC,C_P); zone(kx,y,kw,h,Z_KEYIN,s[i]); }
     two("DELETE",Z_KDEL,0,C_R,"BACK",Z_KSET,-1,C_G); }
+static void s_keys(void){ keys(false); } static void s_write(void){ keys(true); }
 static void s_net(void){ gfx_clear(); gfx_ghost(); const ui_ap_t*a=ap_find(net_id); head("NETWORK",0,C_B); gfx_text_fit(205,130,30,net_name,AC,C_P,340);
     bool up=net_here(net_id)&&M.net.state==W_UP; mid(200,24,a?net_word(a):"NOT HERE",up?C_G:C_A); if(a){ for(int i=0;i<4;i++)gfx_rect(149+i*30,320-i*18,20,18+i*18,i<a->bars?C_B:C_D); }
     if(up)one("FORGET",UA_NET_FORGET,0,C_R); else two("FORGET",UA_NET_FORGET,0,C_R,"JOIN",UA_NET_JOIN,0,C_B); }
@@ -183,7 +193,31 @@ static void s_app(void){ gfx_clear(); gfx_ghost(); const char*e=r_state==R_ON?ru
     for(int i=0;i<l->ops;i++){ const run_op_t*o=&l->op[i]; rgb_t c=RC[o->color&7]; const char*t=l->text+o->text;
         switch(o->op){ case OP_BOX:gfx_rect(o->x,o->y,o->w,o->h,c);break; case OP_LINE:gfx_line(o->x,o->y,o->w,o->h,o->a<1?1:o->a>40?40:o->a,c);break; case OP_DISC:if(o->a>0)gfx_disc(o->x,o->y,o->a,c);break; case OP_RING:if(o->w>0&&o->a>0)gfx_ring(o->x,o->y,o->w,o->a,o->b,c);break;
         case OP_TEXT:gfx_text_fit(o->x,o->y,o->h,t,o->align,c,390);break; case OP_KEY:gfx_rect(o->x,o->y,o->w,o->h,c); gfx_text_fit(o->x+o->w/2,o->y+o->h/2-14,26,t,AC,o->color==RC_BG||o->color==RC_DARK||o->color==RC_DIM?C_P:C_INK,o->w-12); zone(o->x,o->y,o->w,o->h,Z_APPKEY,o->id);break; } } }
-static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app};
+static const char *far_text(float m){ float mi=m/1609.344f; return mi<.19f?fm("%d FT",(int)(m*3.28084f)):mi<10?fm("%.2f MI",mi):fm("%.0f MI",mi); }
+static void s_gps(void){ gfx_clear(); gfx_ghost(); bool w=M.gps.walking; head(w?"WALK":"GPS",!M.gps.on?"OFF":M.gps.fix?(M.gps.hdop<2?"GOOD":"WEAK"):"LOOKING",C_G);
+    if(!M.gps.on){ mid(118,30,"GPS IS OFF",C_P); if(M.gps.walk_s>0){ mid(178,22,"LAST WALK",C_G); mid(216,34,far_text(M.gps.walk_m),C_P); mid(272,24,ms(M.gps.walk_s*1000,false),C_P); mid(320,22,M.gps.saved==1?"SAVED ON THE CARD":M.gps.saved==2?"NOT SAVED: NO CARD":"",M.gps.saved==2?C_R:C_G); } else wrap(44,190,22,40,"IT NEEDS OPEN SKY. THE FIRST TIME CAN TAKE A FEW MINUTES.",330,0,4,C_HINT); one("TURN ON",UA_GPS,1,C_G); return; }
+    if(w){ mid(98,50,far_text(M.gps.walk_m),C_P); mid(166,26,ms(M.gps.walk_s*1000,false),C_A); }
+    if(!M.gps.fix){ int y=w?214:104; mid(y,26,M.gps.seen?fm("%d SATELLITES",M.gps.view):M.gps.on_s>8?"NO ANSWER":"STARTING",C_P); if(!w)mid(y+42,22,fm("FOR %s",ms(M.gps.on_s*1000,false)),C_G); int b=w?360:350; for(int i=0;i<12;i++){ int h=M.gps.snr[i]*2; if(h>104)h=104; gfx_rect(53+i*26,b-h-3,18,h+3,M.gps.snr[i]>=30?C_G:h?C_A:C_D); } }
+    else { int y=w?216:104,h=w?24:32,g=w?38:52; mid(y,h,fm("%.5f %c",fabs(M.gps.lat),M.gps.lat<0?'S':'N'),C_P); mid(y+g,h,fm("%.5f %c",fabs(M.gps.lon),M.gps.lon<0?'W':'E'),C_P); y+=2*g+(w?4:16);
+        gfx_text(48,y,22,"SPEED",AL,C_G); gfx_text(362,y,22,fm("%.1f MPH",M.gps.kmh<1?0:M.gps.kmh/1.609344f),AR,C_P); gfx_text(48,y+38,22,"HEIGHT",AL,C_G); gfx_text(362,y+38,22,isnan(M.gps.alt_m)?"-":fm("%d FT",(int)lroundf(M.gps.alt_m*3.28084f)),AR,C_P); if(!w){ gfx_text(48,y+76,22,"SATELLITES",AL,C_G); gfx_text(362,y+76,22,fm("%d",M.gps.used),AR,C_P); } }
+    if(w)one("END WALK",UA_WALK,0,C_R); else two("TURN OFF",UA_GPS,0,C_R,"WALK",UA_WALK,1,C_G); }
+static uint32_t post_id; static ui_post_t *post(void){ for(int i=0;i<ui_post_n;i++)if(ui_posts[i].id==post_id)return &ui_posts[i]; return 0; }
+static const char*const PW[]={"SENDING","SENT","HEARD","NO ONE NEAR"};
+static void s_radio(void){ gfx_clear(); gfx_ghost(); int st=M.radio.state;
+    if(st!=RS_ON&&st!=RS_STARTING){ head("RADIO",0,C_R); mid(112,30,st==RS_FAILED?"NO ANSWER":"RADIO IS OFF",st==RS_FAILED?C_R:C_P); wrap(44,176,22,40,"TEXT NEARBY MESHTASTIC RADIOS. NO PHONE OR WI-FI. EVERYONE NEAR CAN READ IT.",330,0,5,C_HINT); one("TURN ON",UA_RADIO,1,C_R); return; }
+    int o=(int)scroll[S_RADIO],first=o/62; if(!ui_post_n){ mid(168,30,st==RS_ON?"LISTENING":"STARTING",C_P); mid(228,22,fm("%d RADIOS HEARD",ui_peer_n),C_G); mid(268,22,"NO TEXTS YET",C_HINT); }
+    for(int i=first;i<ui_post_n&&i<first+5;i++){ int y=92+i*62-o; const ui_post_t*p=&ui_posts[i]; if(y>=70&&y<=336)row(y,62,p->mine?p->text:p->from,p->mine?PW[p->state&3]:p->hh>=0?clk(p->hh,p->mm):"",p->mine?C_G:p->direct?C_A:C_R,i<M.radio.fresh,Z_POST,(int32_t)p->id); }
+    gfx_rect(0,0,SW,84,C_BG); head("RADIO",fm("%d",ui_post_n),C_R); gfx_rect(0,384,SW,118,C_BG); two("NEARBY",Z_GO,S_PEERS,C_B,"SEND",Z_GO,S_SAY,C_R); }
+static void s_post(void){ gfx_clear(); gfx_ghost(); const ui_post_t*p=post(); if(!p){ mid(236,28,"GONE",C_P); return; } gfx_text_fit(48,48,28,p->from,AL,C_P,p->hh>=0?216:310); if(p->hh>=0)gfx_text(362,51,22,clk(p->hh,p->mm),AR,C_R);
+    int skip=(int)(scroll[S_POST]/44),L=wrap(40,104,24,44,p->text,334,skip,5,C_P); int mx=(L-5)*44; if(mx<0)mx=0; if(scroll[S_POST]>mx)scroll[S_POST]=mx; if(L>skip+5)gfx_tri(195,324,215,324,205,334,C_A);
+    mid(346,22,p->mine?p->state==PS_HEARD?"PASSED ON BY OTHERS":p->state==PS_ALONE?"NO ONE PASSED IT ON":PW[p->state&3]:p->direct?"ONLY TO YOU":p->hops?fm("%d HOP%s AWAY",p->hops,p->hops>1?"S":""):"HEARD DIRECTLY",C_G); two("LATER",Z_BACK,0,C_G,p->mine?"SEND":"ANSWER",Z_GO,S_SAY,C_R); }
+static void s_peers(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_PEERS],first=o/62; if(!ui_peer_n)mid(210,26,"NONE HEARD YET",C_P);
+    for(int i=first;i<ui_peer_n&&i<first+5;i++){ int y=92+i*62-o; const ui_peer_t*p=&ui_peers[i]; if(y>=70&&y<=336)row(y,62,p->name,p->far_m>=0?far_text(p->far_m):p->ago_min<1?"NOW":p->ago_min<60?fm("%d MIN",p->ago_min):fm("%d H",p->ago_min/60),p->hops?C_B:C_G,false,0,0); }
+    gfx_rect(0,0,SW,84,C_BG); head("NEARBY",fm("%d",ui_peer_n),C_B); gfx_rect(0,384,SW,118,C_BG); one("RADIO OFF",UA_RADIO,0,C_R); }
+static const char*const QUICK[]={"Hello out there","Anyone out there?","Can you hear me?","On my way","Yes","Thank you"};
+static void s_say(void){ lst("SEND",0,C_R); row(88,54,"TYPE IT",">",C_A,false,Z_GO,S_WRITE); for(int i=0;i<6;i++)row(142+i*54,54,QUICK[i],0,C_P,false,Z_PICK,i); }
+static void s_tell(void){ lst("TO EVERYONE",0,C_R); wrap(40,102,24,40,k_buf,334,0,5,C_P); mid(316,20,"PUBLIC: ANYONE NEAR",C_A); mid(346,20,"CAN READ IT",C_A); two("BACK",Z_BACK,0,C_G,"SEND",UA_SAY,0,C_R); }
+static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app,s_gps,s_radio,s_post,s_peers,s_say,s_write,s_tell};
 #define ROWS 16
 static uint16_t *work[2]; static slot_t *pb; static int ps;
 static void serial(void(*f)(int),int a,int b){ f(a); f(b); }
@@ -192,7 +226,7 @@ static void strip(uint16_t*d,int s,int y,int n,slot_t*z){ rs=z; gfx_strip(d,y,n,
 static void part(slot_t*b,int s,int y){ int n=SH-y<ROWS?SH-y:ROWS; if(!y)b->n=0; uint16_t*w=work[y/ROWS&1]; strip(w,s,y,n,y?0:b); memcpy(b->fb+y*SW,w,(size_t)n*SW*2); }
 static void pair(int y){ if(y<SH)part(pb,ps,y); }
 static void render(slot_t*b,int s){ if(b==ah)ah=0; float k=scroll[s]; part(b,s,0); int y=k==scroll[s]?ROWS:0; pb=b; ps=s; for(;y<SH;y+=2*ROWS)ui_both(pair,y,y+ROWS); b->s=s; b->g=gen; b->use=++uses; if(b==cs)direct=stale=false; }
-static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||s==S_APP||(s==S_APPS&&(t_run||w_run)); }
+static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||s==S_APP||s==S_GPS||s==S_POST||(s==S_APPS&&(t_run||w_run)); }
 static slot_t *ready(int s){ if(!live(s))for(int i=0;i<nsl;i++)if(&sl[i]!=cs&&sl[i].s==s&&sl[i].g==gen)return &sl[i]; return 0; }
 static slot_t *draw_ahead(int s){ slot_t*b=ready(s); if(b){ b->use=++uses; return b; }
     for(int i=0;i<nsl;i++){ slot_t*q=&sl[i]; if(q==cs||q==ts)continue; if(!b||(q->g!=gen&&b->g==gen)||((q->g!=gen)==(b->g!=gen)&&q->use<b->use))b=q; }
@@ -205,10 +239,10 @@ void ui_dirty(void){ dirty=true; gen++; }
 int ui_screen(void){ return tgt>=0&&settle==1?tgt:cur; }
 bool ui_moving(void);
 int ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET?1:cur==S_UPDATE||cur==S_SHOP||cur==S_ITEM?2:0; }
-bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
+bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||cur==S_WRITE||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
 static bool urgent(int s){ return s==S_CALL||s==S_TIMEUP||s==S_PASSKEY; }
 static void finish(void){ if(tgt<0)return; if(settle==1){ if(ts)cs=ts; if(tgt==S_FACE)sp=0; else if(tgt_back){ if(sp)sp--; } else if(!urgent(cur)&&cur!=S_CONTROL){ if(sp<8)stack[sp++]=cur; } cur=tgt; } ts=0; tgt=-1; off=0; repaint=true; if(cs->s!=cur||cs->g!=gen)dirty=true; }
-static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); }
+static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP||s==S_RADIO||s==S_POST||s==S_PEERS)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_WRITE){ k_buf[0]=0; k_set=-1; gen++; } if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); }
 static float off0; static int held;
 static void begin(int s,int dx,int dy,bool back){ off0=0; held=0; if(tgt>=0){settle=1;finish();} if(!back)enter(s); if(stale||direct)render(cs,cur); dirx=dx;diry=dy;tgt_back=back;off=0;settle=0; ts=draw_ahead(s); tgt=s; }
 static int back_to(void){ return sp?stack[sp-1]:S_FACE; }
@@ -249,8 +283,13 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     case Z_APPKEY: if(r_state==R_ON)app_do(J_PRESS,z.arg,0,0); break;
     case Z_APPTOUCH: if(r_state==R_ON)app_do(J_TOUCH,hx,hy,0); break;
     case UA_SHOP_DROP: ui_action(UA_SHOP_DROP,z.arg); go_back(); break;
+    case Z_POST: post_id=(uint32_t)z.arg; go_slide(S_POST); break;
+    case Z_PICK: strcpy(k_buf,QUICK[z.arg]); go_slide(S_TELL); break;
+    case Z_WNEXT: { const char*c=k_buf; while(*c==' ')c++; if(*c)go_slide(S_TELL); break; }
+    case UA_SAY: if(M.radio.state==RS_ON)ui_action(UA_SAY,0); while(sp>1&&stack[sp-1]!=S_RADIO)sp--; go_back(); break;
+    case UA_RADIO: ui_action(UA_RADIO,z.arg); if(cur==S_PEERS)go_back(); break;
     case Z_KSET: k_set=z.arg; break;
-    case Z_KEYIN: { size_t n=strlen(k_buf); if(n<63){ k_buf[n]=(char)z.arg; k_buf[n+1]=0; } k_set=-1; break; }
+    case Z_KEYIN: { size_t n=strlen(k_buf); if(n<(cur==S_WRITE?160:63)){ k_buf[n]=(char)z.arg; k_buf[n+1]=0; } k_set=-1; break; }
     case Z_KDEL: { size_t n=strlen(k_buf); if(n)k_buf[n-1]=0; break; }
     case Z_KJOIN: if(strlen(k_buf)>=8){ ui_action(UA_NET_JOIN,0); go_back(); } break;
     case UA_NET_JOIN: k_buf[0]=0; ui_action(UA_NET_JOIN,0); go_back(); break;
@@ -261,7 +300,7 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     default: ui_action(z.act,z.arg); } }
 static bool dn; static uint64_t tn; static int ox,oy,lx,ly,axis; static uint64_t t0,tl; static float s0; static int slider,grab,low,light0; static bool caught; static uint64_t scrolled;
 static void do_slide(int x){ int p=(x-44)*100/322; p=p<0?0:p>100?100:p; if(slider==Z_SLIDE_LIGHT)M.set.light=p<4?4:p; else if(slider==Z_SLIDE_BUZZ)M.set.buzz=p; else { float v=(x-170)/170.f; M.media.vol=v<0?0:v>1?1:v; } dirty=true; gen++; }
-static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_NOTE?2000.f:0; }
+static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_RADIO&&ui_post_n>4&&M.radio.state==RS_ON?(ui_post_n-4)*62.f:s==S_PEERS&&ui_peer_n>4?(ui_peer_n-4)*62.f:s==S_NOTE||s==S_POST?2000.f:0; }
 static bool tray_ok(void){ if(cur!=S_APPS&&maxscroll(cur)<=0)return oy<96; return oy<76&&!caught&&s0<=.01f&&(!scrolled||(int64_t)(t0-scrolled)>900); }
 static zone_t *hit(int x,int y){ for(int i=cs->n-1;i>=0;i--){ zone_t*z=&cs->z[i]; if(x>=z->x&&x<z->x+z->w&&y>=z->y&&y<z->y+z->h)return z; } return 0; }
 static void unpress(void){ if(pressed){ pressed=false; repaint=true; } }
@@ -315,6 +354,7 @@ bool ui_tick(uint64_t t){ int nap=napp(); float dt=now?(float)(t-now):0; if(dt>6
     int w=(int)lroundf(wheel); if(cur==S_APPS&&w!=wheel_last)ui_action(UA_TICK,0); wheel_last=w;
     if(r_state){ bool in=cur==S_APP||tgt==S_APP; for(int i=0;i<sp;i++)in|=stack[i]==S_APP; if(!in)app_stop(); else if(r_state==R_ON&&cur==S_APP&&tgt<0&&!dn){ int e=run_every(); if(e&&now-r_beat>=(uint64_t)e)app_do(J_TICK,0,0,0); } }
     static uint64_t beat; if((cur==S_TIMER&&t_run&&now-beat>=250)||(cur==S_WATCH&&w_run&&now-beat>=70)||(cur==S_MUSIC&&M.media.playing&&now-beat>=1000)){ beat=now;dirty=true; }
+    static int was=-1; if(cur!=was&&tgt<0){ if(was==S_RADIO)ui_action(UA_READ,0); was=cur; }
     if(tgt>=0){ show=true; if(settle){ float span=dirx?SW:SH,g=settle==1?span:0; off+=(g-off)*(1-expf(-dt/42)); if(fabsf(g-off)<3)finish(); } }
     bool sliding=tgt<0&&((cur==S_APPS&&(wheel_goal>=0||(dn&&axis==2)))||(dn&&axis==2&&maxscroll(cur)>0)); if(!sliding&&stale)dirty=true;
     if(dirty&&tgt<0){ dirty=false; if(sliding)direct=stale=true; else render(cs,cur); show=true; }
