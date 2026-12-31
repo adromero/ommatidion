@@ -14,10 +14,12 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - GPS: position, speed, height, and walks saved to the SD card as GPX files
 - Map: roads, water and your trail, turning as you drive. Seen areas stay on the SD card and work without the phone
 - LoRa: text channels with nearby Meshtastic and MeshCore radios, no phone or Wi-Fi needed
+- Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
+- Pack, Tripwire and Dead drop: friends, sensors and notes over long-range radio ([how](docs/radio-tools.md))
 - With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
 
-Not there yet: sound, maps, an Android companion.
+Not there yet: sound, an Android companion.
 
 ## Install
 **With [Launcher](https://github.com/bmorcelli/Launcher):** copy `ommatidion.bin` from the latest release to an SD card and install it from there. Launcher makes one slot, and wireless updates need two, so install new versions through Launcher too.
@@ -36,7 +38,7 @@ The radio is off until you turn it on. There is one radio chip, so it hears one 
 - Meshtastic starts on the public LongFast channel at 906.875 MHz. MeshCore starts on the Public channel with the USA and Canada settings, 910.525 MHz.
 - The watch only uses 902 to 928 MHz. Use it only where that band is allowed.
 - Anyone can read an open channel. Private channels are encrypted with a key that you share.
-- The watch sends its texts and a name, never its position. It does not pass on other people's messages.
+- The watch sends its texts and a name. It sends its position only while you share it in Pack, or inside a note you leave for others in Dead drop, and only on a private channel. It does not pass on other people's messages.
 - Private messages between two people are not supported yet on either network.
 
 ## iPhone app

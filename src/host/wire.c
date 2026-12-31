@@ -53,6 +53,19 @@ int main(void)
     say(&p, "GNGGA,183016.00,,,,,0,00,99.99,,,,,,");
     OK(p.st.fix == 0);
     for (int i = 0; i < 3000000; i++) { uint8_t x = rand() % 5 ? "$GNPRMCSVA,0123456789.*\r\n"[rand() % 25] : rand(); nmea_feed(&p, &x, 1); }
+    {
+        uint8_t b[140];
+        double a, o;
+        wire_drop_t d = { .lat = -33.8567844, .lon = 151.2152967, .text = "Under the bench" }, r;
+        int n = wire_place_put(b, sizeof b, 41.8840001, -87.6320002, 1798700000);
+        if (n < 15 || !wire_place_get(b, n, &a, &o) || fabs(a - 41.8840001) > 1e-7 || fabs(o + 87.6320002) > 1e-7) { puts("place put"); bad++; }
+        n = wire_drop_put(b, sizeof b, &d);
+        if (!wire_drop_get(b, n, &r) || strcmp(r.text, d.text) || fabs(r.lat - d.lat) > 1e-7 || fabs(r.lon - d.lon) > 1e-7) { puts("drop"); bad++; }
+        for (int k = 0; k < n; k++) if (wire_drop_get(b, k < 12 ? k : 0, &r)) { puts("short drop"); bad++; }
+        b[12] = 0;
+        if (wire_drop_get(b, n, &r)) { puts("odd drop"); bad++; }
+        for (int k = 0; k < 200000; k++) { int m = rand() % 130; for (int j = 0; j < m; j++) b[j] = (uint8_t)rand(); if (k & 1) memcpy(b, "OD\1", 3); wire_drop_get(b, m, &r); }
+    }
     printf("wire problems: %d\n", bad);
     return bad != 0;
 }

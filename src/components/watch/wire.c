@@ -1,4 +1,5 @@
 #include "wire.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -154,4 +155,35 @@ bool wire_place_get(const uint8_t *b, int n, double *lat, double *lon)
     *lat = a * 1e-7;
     *lon = o * 1e-7;
     return !r.bad && got == 3 && (a || o) && *lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180;
+}
+
+int wire_place_put(uint8_t *b, int most, double lat, double lon, uint32_t at)
+{
+    writer_t w = { b, 0, most };
+    put_f(&w, 1, (uint32_t)(int32_t)lround(lat * 1e7));
+    put_f(&w, 2, (uint32_t)(int32_t)lround(lon * 1e7));
+    if (at) put_f(&w, 4, at);
+    put_n(&w, 23, 32);
+    return size(&w);
+}
+
+bool wire_drop_get(const uint8_t *b, int n, wire_drop_t *d)
+{
+    memset(d, 0, sizeof *d);
+    if (n < 12 || n > 11 + WIRE_DROP || memcmp(b, "OD\1", 3)) return false;
+    d->lat = (int32_t)le32(b + 3) * 1e-7;
+    d->lon = (int32_t)le32(b + 7) * 1e-7;
+    memcpy(d->text, b + 11, n - 11);
+    return fabs(d->lat) <= 90 && fabs(d->lon) <= 180 && strlen(d->text) == (size_t)(n - 11);
+}
+
+int wire_drop_put(uint8_t *b, int most, const wire_drop_t *d)
+{
+    int n = (int)strnlen(d->text, WIRE_DROP);
+    if (!n || n + 11 > most) return 0;
+    memcpy(b, "OD\1", 3);
+    put32(b + 3, (uint32_t)(int32_t)lround(d->lat * 1e7));
+    put32(b + 7, (uint32_t)(int32_t)lround(d->lon * 1e7));
+    memcpy(b + 11, d->text, n);
+    return n + 11;
 }

@@ -11,8 +11,9 @@ F="components/face/gfx.c components/face/ui.c components/run/run.c $1/l*.o"
 "$PY" -m ziglang cc -O1 -g $D -Wall -fsanitize=undefined -fno-sanitize-trap=undefined -Icomponents/watch host/talk.c components/watch/talk.c $F -o "$1/talk.exe" && "$1/talk.exe" host/talk.txt > "$1/log-talk.txt" 2>&1
 "$PY" -m ziglang cc -O1 -g -Wall -fsanitize=undefined -fno-sanitize-trap=undefined -Icomponents/watch host/radio.c components/watch/radio.c components/watch/core.c -o "$1/radio.exe" && "$1/radio.exe" host/radio.txt > "$1/log-radio.txt" 2>&1
 "$PY" -m ziglang cc -O1 -g -Wall -fsanitize=undefined -fno-sanitize-trap=undefined -Icomponents/face host/map.c components/face/map.c components/face/gfx.c -o "$1/map.exe" && "$1/map.exe" host/town > "$1/log-map.txt" 2>&1
+"$PY" -m ziglang cc -O1 -g -Wall -fsanitize=undefined -fno-sanitize-trap=undefined -Icomponents/watch host/tag.c components/watch/tag.c -o "$1/tag.exe" && "$1/tag.exe" > "$1/log-tag.txt" 2>&1
 for a in "1" "2" "3 7" "3 8" "3 9" "3 10"; do "$1/sim.exe" main/city.bin "$1/raw" $a > "$1/log-$(echo $a|tr ' ' '-').txt" 2>&1 & done; wait
 for f in "$1"/log-*.txt; do tail -15 "$f"; done
 n=$(grep -l "problems: 0$" "$1"/log-*.txt | wc -l); 
 "$PY" host/sheet.py "$1/raw" "$1/sheet.png"
-[ "$n" -eq 12 ] || { echo "FAILED: only $n of 12 parts passed"; exit 1; }
+[ "$n" -eq 13 ] || { echo "FAILED: only $n of 13 parts passed"; exit 1; }

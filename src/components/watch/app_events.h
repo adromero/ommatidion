@@ -22,6 +22,7 @@ typedef enum {
     EV_SD,
     EV_LINK,
     EV_MAP,
+    EV_TAP,
     EV_COUNT,
 } app_ev_type_t;
 

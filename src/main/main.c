@@ -39,6 +39,7 @@
 #include "mesh.h"
 #include "maps.h"
 #include "link.h"
+#include "nfc.h"
 static const char *TAG = "main";
 static QueueHandle_t q; static bool tapping, swallow, btn, btn_long; static int64_t btn_t, woke; static int64_t restart_at, last_use, buzz_at, buzz_until; static uint32_t call_uid;
 extern const uint8_t city[] asm("_binary_city_bin_start");
@@ -59,11 +60,29 @@ static void apply(void)
 static void save(void) { nvs_handle_t h; if (nvs_open("face", NVS_READWRITE, &h) == ESP_OK) { nvs_set_blob(h, "set", &M.set, sizeof M.set); nvs_commit(h); nvs_close(h); } }
 static void load(void)
 {
-    M.set = (ui_set_t){ .light = 60, .buzz = 80, .sleep_s = 15, .raise = true, .glass = true, .h24 = true, .phone_on = true, .touch = 1 };
+    M.set = (ui_set_t){ .light = 60, .buzz = 80, .sleep_s = 15, .raise = true, .glass = true, .h24 = true, .phone_on = true, .touch = 1, .taps = true };
     nvs_handle_t h; ui_set_t t = M.set; size_t n = sizeof t;
     if (nvs_open("face", NVS_READONLY, &h) == ESP_OK) { if (nvs_get_blob(h, "set", &t, &n) == ESP_OK && n >= 9 && t.touch < 3 && t.light >= 4 && t.light <= 100 && t.buzz <= 100 && t.sleep_s >= 5) M.set = t; nvs_close(h); }
 }
 
+static void keep(const char *name, const void *b, size_t one, int n)
+{
+    nvs_handle_t h; if (nvs_open("near", NVS_READWRITE, &h) != ESP_OK) return;
+    esp_err_t e = n ? nvs_set_blob(h, name, b, one * n) : nvs_erase_key(h, name); if (e == ESP_OK) e = nvs_commit(h); if (e != ESP_OK && n) ESP_LOGE(TAG, "%s not saved: %x", name, e); nvs_close(h);
+}
+static int kept(const char *name, void *b, size_t one, int most)
+{
+    nvs_handle_t h; size_t n = one * most; if (nvs_open("near", NVS_READONLY, &h) != ESP_OK) return 0;
+    esp_err_t e = nvs_get_blob(h, name, b, &n); nvs_close(h); return e == ESP_OK && n % one == 0 ? (int)(n / one) : 0;
+}
+static void load_near(void)
+{
+    ui_tap_n = kept("taps", ui_taps, sizeof *ui_taps, TAPS_MAX); ui_drop_n = kept("drops", ui_drops, sizeof *ui_drops, DROPS_MAX);
+    for (int i = 0; i < ui_tap_n; i++) { ui_taps[i].app[16] = ui_taps[i].name[60] = 0; if (ui_taps[i].what >= TA_KINDS || ui_taps[i].n > 10) ui_tap_n = i; }
+    for (int i = 0; i < ui_drop_n; i++) ui_drops[i].who[23] = ui_drops[i].text[DROP_TEXT] = 0;
+}
+static uint32_t place_wait = 60000;
+static void look_near(void);
 static int two(const char *s) { return s[0] >= '0' && s[0] <= '9' && s[1] >= '0' && s[1] <= '9' ? (s[0] - '0') * 10 + s[1] - '0' : -1; }
 static void sync_notes(void)
 {
@@ -95,8 +114,8 @@ static void sync_net(void)
 static void sync_gps(void)
 {
     gps_info_t g; gps_get(&g); if (g.on != M.gps.on || g.walking != M.gps.walking) ui_dirty();
-    M.gps.on = g.on; M.gps.seen = g.seen; M.gps.fix = g.fix; M.gps.walking = g.walking; M.gps.lat = g.lat; M.gps.lon = g.lon; M.gps.alt_m = g.alt_m; M.gps.kmh = g.kmh; M.gps.hdop = g.hdop; M.gps.used = g.used; M.gps.view = g.view; M.gps.on_s = g.on_s; memcpy(M.gps.snr, g.snr, sizeof g.snr);
-    if (g.on || g.walking) { M.gps.walk_m = g.walk_m; M.gps.walk_s = g.walk_s; } bool map = ui_screen() == S_MAP && display_is_on(); gps_look(map || (ui_screen() == S_GPS && display_is_on())); if (map || ui_screen() == S_GPS) ui_dirty(); maps_tick(map);
+    M.gps.on = g.on; M.gps.seen = g.seen; M.gps.fix = g.fix; M.gps.walking = g.walking; M.gps.lat = g.lat; M.gps.lon = g.lon; M.gps.alt_m = g.alt_m; M.gps.kmh = g.kmh; M.gps.course = g.course; M.gps.hdop = g.hdop; M.gps.used = g.used; M.gps.view = g.view; M.gps.on_s = g.on_s; memcpy(M.gps.snr, g.snr, sizeof g.snr);
+    if (g.on || g.walking) { M.gps.walk_m = g.walk_m; M.gps.walk_s = g.walk_s; } bool map = ui_screen() == S_MAP && display_is_on(); gps_look(display_is_on() && (map || ui_screen() == S_GPS || ui_screen() == S_FIND || ui_screen() == S_DROPTO)); int s = ui_screen(); if (map || s == S_GPS || s == S_FIND || s == S_DROP || s == S_DROPS || s == S_DROPTO) ui_dirty(); maps_tick(map); look_near();
 }
 static void sync_slow(void)
 {
@@ -115,9 +134,10 @@ static void sleep_now(void)
 {
     if (!display_is_on()) return;
     display_sleep(); power_hold_active(false); int s = ui_screen(); ui_touch_cancel();
-    if (s != S_TIMER && s != S_WATCH && s != S_MUSIC && s != S_MAP) ui_home();
+    if (s != S_TIMER && s != S_WATCH && s != S_MUSIC && s != S_MAP && s != S_FIND && s != S_TRIP) ui_home();
     motion_raise_arm();
 }
+static void look_near(void) { static bool in; if (in) return; in = true; if (ui_place_tick(ms(), &place_wait)) { if (!M.set.quiet) buzz(VIB_MESH); wake(); } in = false; }
 static void end_call(void) { call_uid = 0; buzz_until = 0; if (ui_screen() == S_CALL) ui_home(); }
 
 void ui_action(int a, int32_t v)
@@ -135,13 +155,18 @@ void ui_action(int a, int32_t v)
     case UA_SHOP_GET: store_get(ui_items[v].id); break;
     case UA_SHOP_DROP: store_drop(ui_items[v].id); break;
     case UA_APP_OPEN: store_open(ui_items[v].id); break;
-    case UA_GPS: gps_set(v); sync_gps(); break;
+    case UA_GPS: if (!v && M.radio.share_min) mesh_share(-1); gps_set(v); sync_gps(); break;
     case UA_WALK: gps_walk(v); sync_gps(); if (!v) { M.gps.saved = 0; store_walk(); gps_set(false); sync_gps(); } break;
     case UA_RADIO: if (v > 1) mesh_net(v - 2); M.set.radio = v > 0; save(); mesh_set(v > 0); mesh_sync(); break;
     case UA_SAY: mesh_say(v, ui_say_text()); break;
     case UA_READ: mesh_seen(v); break;
     case UA_ASK: link_ask(v); break;
     case UA_MAP: maps_key(v); sync_gps(); break;
+    case UA_TAPS_SAVE: keep("taps", ui_taps, sizeof *ui_taps, ui_tap_n); break;
+    case UA_DROPS_SAVE: keep("drops", ui_drops, sizeof *ui_drops, ui_drop_n); break;
+    case UA_NUDGE: buzz(v ? VIB_NOTIF : VIB_SHORT); break;
+    case UA_SHARE: if (v >= 0 && !M.gps.on) gps_set(true); mesh_share(v); break;
+    case UA_DROP_SEND: mesh_drop(v, ui_drops[0].id, ui_drops[0].lat * 1e-7, ui_drops[0].lon * 1e-7, ui_drops[0].text); break;
     case UA_BUZZ: buzz(VIB_CALL); buzz_at = ms() + 1500; buzz_until = ms() + 60000; break;
     case UA_ALARM_STOP: buzz_until = 0; break;
     case UA_CLEAR: if ((e = ns_find_hash((uint32_t)v))) { if (e->uid_valid && (e->n.flags & ANCS_FLAG_NEGATIVE)) ancs_request_action(e->n.uid, 1); ns_remove_entry(e); } sync_notes(); break;
@@ -202,7 +227,8 @@ static void event(const app_event_t *e)
     case EV_SD: if (e->a == 2) { buzz(VIB_NOTIF); break; } if (e->a == 1) store_opened(); store_sync(); break;
     case EV_MAP: if (ui_screen() == S_MAP && display_is_on()) sync_gps(); break;
     case EV_LINK: link_work(); link_sync(); ui_dirty(); break;
-    case EV_MESH_ALERT: if (e->a && !M.set.quiet) buzz(VIB_MESH); mesh_sync(); link_radio(); break;
+    case EV_MESH_ALERT: mesh_sync(); if (e->a == 2) { if (mesh_news()) { if (!M.set.quiet) buzz(VIB_CALL); wake(); } } else if (e->a && !M.set.quiet) buzz(VIB_MESH); link_radio(); break;
+    case EV_TAP: { tag_t t; if (!e->a) { M.tap_bad = nfc_broken(); ui_dirty(); break; } M.tap_bad = false; if (nfc_got(&t) && display_is_on()) { last_use = ms(); ui_tapped(t.uid, t.n, t.passing); } break; }
     case EV_OTA: { update_info_t u; update_get(&u); sync_net(); if (u.state == UPD_READY && !restart_at) { restart_at = ms() + 1500; wake(); } last_use = ms(); break; }
     case EV_APP: if (e->a == 1 && !btn) { btn = true; btn_long = false; btn_t = ms(); } break;
     case EV_TOUCH_INT: if (display_tap_begin()) tapping = true; break;
@@ -213,7 +239,7 @@ static void event(const app_event_t *e)
 static void app(void *arg)
 {
     ui_tick(ms()); wake();
-    int64_t slow = 0, frames_t = 0; int frames = 0, draw = 0; bool turbo = true, d = false, kept = false;
+    int64_t slow = 0, frames_t = 0; int frames = 0, draw = 0; bool turbo = true, d = false, settled = false;
     for (;;) {
         int64_t now = ms(); uint32_t wait = 60000;
         if (display_is_on()) {
@@ -237,18 +263,20 @@ static void app(void *arg)
             if (tapping || btn) wait = 10; else if (motion_raise_watching() && wait > motion_raise_ms()) wait = motion_raise_ms();
         }
         if (buzz_until) { if (now > buzz_until || (ui_screen() != S_CALL && ui_screen() != S_TIMEUP)) buzz_until = 0; else if (now >= buzz_at) { buzz(VIB_CALL); buzz_at = now + 1800; } if (wait > 200 && buzz_until) wait = 200; }
-        if (!kept && wait > 1000) wait = 1000;
+        if (!settled && wait > 1000) wait = 1000; if (!display_is_on() && wait > place_wait) wait = place_wait;
         TickType_t tk = pdMS_TO_TICKS(wait); app_event_t e; if (xQueueReceive(q, &e, tk || !wait ? tk : 1) == pdTRUE) { int k = 0; do { event(&e); } while (++k < 8 && xQueueReceive(q, &e, 0) == pdTRUE); }
         diary_tick(ms());
         if (ui_app_open() && run_data_changed()) store_save(run_data());
+        { static bool tags; bool w = display_is_on() && ui_wants_tap(); if (w != tags && !ui_moving()) { tags = w; nfc_look(w); } }
         if (btn) btn_poll();
         if (!display_is_on() && motion_raise_watching() && motion_raise_poll()) wake();
         { static bool resting; if (display_is_on()) resting = false; else { if (motion_rest_due() && !power_vbus() && !tapping) motion_rest(true); else if (power_vbus()) motion_rest(false); bool r = motion_resting(); if (r != resting) { resting = r; if (pmode_tap_wake()) display_touch_rest(r); } } }
         if (tapping) { int r = display_tap_poll(); if (r) tapping = false; if (r == 1) wake(); }
         { static int net; int w = display_is_on() ? ui_wants_net() : 0; if (w == 2 && ui_screen() != S_UPDATE && link_ready()) w = 0; if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w == 1); net_hold(NET_FOR_SOON, w == 2); } }
-        if (!kept && ms() > 12000) { kept = true; update_healthy(); }
+        if (!settled && ms() > 12000) { settled = true; update_healthy(); }
         if (restart_at && ms() > restart_at) esp_restart();
         now = ms(); if (display_is_on()) { static int64_t c; if (now - c > 1000) { c = now; sync_slow(); } }
+        if (!display_is_on() && place_wait < 60000) { static int64_t c; if (now - c >= place_wait) { c = now; sync_gps(); } }
         if (now - slow > (display_is_on() ? 10000 : 60000)) { slow = now; power_update(); motion_tick(); sync_gps(); link_sync(); wclock_resync(); ble_set_battery((uint8_t)power_percent()); }
     }
 }
@@ -264,7 +292,7 @@ void app_main(void)
     update_boot(); ble_diag_boot(); ESP_ERROR_CHECK(i2c_bus_init()); ESP_ERROR_CHECK(power_init()); if (wclock_init() != ESP_OK) ESP_LOGE(TAG, "clock chip missing");
     if (M.set.buzz) haptic_level(M.set.buzz);
     ancs_module_init(); ESP_ERROR_CHECK(display_init());
-    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); maps_begin(); link_begin(); store_begin();
+    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); maps_begin(); link_begin(); store_begin(); load_near(); nfc_begin();
     power_update(); sync_slow(); if (M.set.phone_on) ble_start(); if (M.set.radio) mesh_set(true);
     ESP_LOGI(TAG, "ready, %u KB internal memory free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     xTaskCreatePinnedToCore(app, "app", 10240, NULL, 5, NULL, 1);

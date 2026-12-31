@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -25,10 +26,15 @@
 #define TRIES 3
 #define HOPS 3
 #define NAME_EVERY_S (3 * 3600)
+#define SHARE_MS (4 * 3600 * 1000LL)
+#define CARGO 4
+#define NEWS 4
 
 typedef struct { uint32_t id, from, mark; char who[33], text[WIRE_TEXT + 1]; time_t at; bool mine, direct, fresh; uint8_t net, chan, state, tries, hops; int64_t due; } post_t;
-typedef struct { uint32_t node; char name[40], tag[8]; int64_t heard; double lat, lon; bool place; uint8_t net, hops; float snr; } peer_t;
+typedef struct { uint32_t node; char name[40], tag[8]; int64_t heard; double lat, lon; bool place; int64_t spot; bool pack; uint8_t net, hops; float snr; } peer_t;
 typedef struct { uint32_t to, id; uint8_t chan; } receipt_t;
+typedef struct { uint32_t id; uint8_t chan, tries; bool used; int64_t due; wire_drop_t d; } cargo_t;
+typedef struct { uint32_t from, id; bool drop; wire_drop_t d; } news_t;
 
 static const char *TAG = "mesh";
 static SemaphoreHandle_t lock;
@@ -48,6 +54,10 @@ static int seen_at;
 static int64_t named_at;
 static receipt_t receipt;
 static lora_packet_t packet;
+EXT_RAM_BSS_ATTR static cargo_t cargo[CARGO];
+EXT_RAM_BSS_ATTR static news_t news[NEWS];
+static int news_n;
+static struct { int chan; bool named; int64_t end, last; double lat, lon; } share = { .chan = -1 };
 
 static void take(void) { xSemaphoreTake(lock, portMAX_DELAY); }
 static void give(void) { xSemaphoreGive(lock); }
@@ -181,6 +191,7 @@ static bool echo(uint32_t id, uint32_t mark)
     take();
     for (int i = 0; i < post_n; i++) if (posts[i].mine && (id ? posts[i].id == id : posts[i].mark == mark)) { mine = true; posts[i].state = PS_HEARD; }
     give();
+    for (int i = 0; id && i < CARGO; i++) if (cargo[i].used && cargo[i].id == id) { cargo[i].used = false; ESP_LOGI(TAG, "a neighbor passed our note on"); }
     if (mine) { ESP_LOGI(TAG, "a neighbor passed our text on"); tell(0); }
     return mine;
 }
@@ -247,9 +258,11 @@ static void hear(const lora_packet_t *p)
         ok = wire_data_get(body, n, &d);
         c = i;
     }
+    bool priv = ok && !radio_open(&conf, NET_TASTIC, c), more = false;
     take();
     heard++;
     peer_t *r = peer(NET_TASTIC, h.from, true);
+    r->pack |= priv;
     r->heard = now_ms();
     r->hops = (uint8_t)hops;
     r->snr = p->snr;
@@ -259,7 +272,17 @@ static void hear(const lora_packet_t *p)
     }
     if (ok && d.port == PORT_PLACE) {
         double a, o;
-        if (wire_place_get(d.load, d.n, &a, &o)) { r->lat = a; r->lon = o; r->place = true; }
+        if (wire_place_get(d.load, d.n, &a, &o)) { r->lat = a; r->lon = o; r->place = true; r->spot = now_ms(); }
+    }
+    if (priv && (d.port == PORT_SENSOR || d.port == PORT_DROP) && news_n < NEWS) {
+        news_t *w = &news[news_n];
+        memset(w, 0, sizeof *w);
+        w->from = h.from;
+        w->id = h.id;
+        w->drop = d.port == PORT_DROP;
+        if (w->drop) more = wire_drop_get(d.load, d.n, &w->d);
+        else { more = true; if (d.n > 0) memcpy(w->d.text, d.load, d.n < WIRE_DROP ? d.n : WIRE_DROP); }
+        news_n += more;
     }
     if (ok && d.port == PORT_TEXT && !d.emoji && d.n > 0 && (h.to == WIRE_ALL || h.to == me)) {
         post_t *t = new_post();
@@ -276,7 +299,7 @@ static void hear(const lora_packet_t *p)
     }
     give();
     ESP_LOGI(TAG, "heard %d bytes, %d dBm, %.1f dB, %d hops, %s %d", p->n, p->rssi, p->snr, hops, ok ? "kind" : "other channel", ok ? (int)d.port : h.chan);
-    tell(text);
+    tell(more ? 2 : text);
 }
 
 static void announce(void)
@@ -287,6 +310,50 @@ static void announce(void)
     snprintf(tag, sizeof tag, "%04x", (unsigned)(me & 0xFFFF));
     int n = wire_name_put(u, sizeof u, me, conf.name, tag);
     if (transmit(0, WIRE_ALL, new_id(), false, b, wire_data_put(b, sizeof b, PORT_NAME, u, n, 0))) named_at = now_ms();
+}
+
+static int extras(void)
+{
+    static uint8_t load[WIRE_DROP + 16], b[WIRE_DROP + 40];
+    int64_t t = now_ms();
+    int wait = 30000;
+    gps_info_t g;
+    take();
+    int c = share.chan;
+    if (c >= 0 && (t > share.end || c >= chan_n || radio_open(&conf, NET_TASTIC, c))) { share.chan = c = -1; tell(0); }
+    give();
+    if (net != NET_TASTIC) return wait;
+    if (c >= 0) {
+        wait = 15000;
+        if (!share.named) {
+            char tag[5];
+            snprintf(tag, sizeof tag, "%04x", (unsigned)(me & 0xFFFF));
+            int n = wire_name_put(load, sizeof load, me, conf.name, tag);
+            share.named = transmit(c, WIRE_ALL, new_id(), false, b, wire_data_put(b, sizeof b, PORT_NAME, load, n, 0));
+        }
+        gps_get(&g);
+        int64_t gone = t - share.last;
+        if (g.on && g.fix && (!share.last || gone > 600000 || (gone > 90000 && gps_distance(g.lat, g.lon, share.lat, share.lon) > 40))) {
+            int n = wire_place_put(load, sizeof load, g.lat, g.lon, wclock_time_valid() ? (uint32_t)time(NULL) : 0);
+            if (transmit(c, WIRE_ALL, new_id(), false, b, wire_data_put(b, sizeof b, PORT_PLACE, load, n, 0))) { share.last = t; share.lat = g.lat; share.lon = g.lon; }
+        }
+    }
+    for (int i = 0; i < CARGO; i++) {
+        take();
+        cargo_t q = cargo[i];
+        bool go = q.used && q.due <= t && q.chan < chan_n && !radio_open(&conf, NET_TASTIC, q.chan);
+        if (q.used && (q.tries >= TRIES || (q.due <= t && !go))) cargo[i].used = go = false;
+        give();
+        if (go) {
+            int n = wire_drop_put(load, sizeof load, &q.d);
+            transmit(q.chan, WIRE_ALL, q.id, false, b, wire_data_put(b, sizeof b, PORT_DROP, load, n, 0));
+            take();
+            if (cargo[i].id == q.id) { cargo[i].tries++; cargo[i].due = now_ms() + 8000 + esp_random() % 4000; }
+            give();
+        }
+        if (cargo[i].used && wait > 4000) wait = 4000;
+    }
+    return wait;
 }
 
 static int outgoing(void)
@@ -343,10 +410,13 @@ static void run(void *arg)
             apply();
             named_at = 0;
             receipt.to = 0;
+            share.chan = -1;
+            for (int i = 0; i < CARGO; i++) cargo[i].used = false;
             give();
         }
         if (!want) {
             if (open) { lora_close(); open = false; ESP_LOGI(TAG, "off, %u bytes of stack left", (unsigned)uxTaskGetStackHighWaterMark(NULL)); }
+            share.chan = -1;
             if (state != RS_FAILED) state = RS_OFF;
             tell(0);
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -364,7 +434,8 @@ static void run(void *arg)
             beat = now_ms();
             continue;
         }
-        int wait = outgoing();
+        int wait = outgoing(), other = extras();
+        if (other < wait) wait = other;
         int r = lora_wait(wait, &packet);
         if (r > 0) { if (net == NET_CORE) hear_core(&packet); else hear(&packet); }
         if (r < 0) broken++;
@@ -459,6 +530,33 @@ void mesh_say(int chan, const char *text)
     tell(0);
 }
 
+void mesh_share(int chan)
+{
+    take();
+    share.chan = -1;
+    if (chan >= 0 && asked.net == NET_TASTIC && chan < asked.n[NET_TASTIC] && !radio_open(&asked, NET_TASTIC, chan)) {
+        share.chan = chan;
+        share.named = false;
+        share.last = 0;
+        share.end = now_ms() + SHARE_MS;
+    }
+    give();
+    xTaskNotifyGive(task);
+    mesh_sync();
+}
+
+void mesh_drop(int chan, uint32_t id, double lat, double lon, const char *text)
+{
+    take();
+    for (int i = 0; i < CARGO; i++) if (!cargo[i].used) {
+        cargo[i] = (cargo_t){ .id = id, .chan = (uint8_t)chan, .used = true, .d = { .lat = lat, .lon = lon } };
+        strlcpy(cargo[i].d.text, text, sizeof cargo[i].d.text);
+        break;
+    }
+    give();
+    xTaskNotifyGive(task);
+}
+
 void mesh_seen(int chan)
 {
     take();
@@ -486,6 +584,26 @@ static void call(const peer_t *p, uint32_t node, char *out, int n)
     if (!out[0]) snprintf(out, n, "RADIO %04X", (unsigned)(node & 0xFFFF));
 }
 
+bool mesh_news(void)
+{
+    static news_t w;
+    char who[40];
+    bool any = false;
+    for (;;) {
+        take();
+        bool got = news_n > 0;
+        if (got) {
+            w = news[0];
+            memmove(news, news + 1, --news_n * sizeof *news);
+            call(peer(NET_TASTIC, w.from, false), w.from, who, sizeof who);
+        }
+        give();
+        if (!got) return any;
+        if (!w.drop) { ui_trip_in(who, w.d.text); any = true; }
+        else any |= ui_drop_in(w.id, who, (int32_t)lround(w.d.lat * 1e7), (int32_t)lround(w.d.lon * 1e7), w.d.text);
+    }
+}
+
 void mesh_sync(void)
 {
     gps_info_t g;
@@ -498,6 +616,7 @@ void mesh_sync(void)
     M.radio.net = asked.net;
     M.radio.room = asked.net == NET_CORE ? CORE_TEXT - 2 - (int)strlen(asked.name) : CORE_TEXT;
     M.radio.chans = asked.n[asked.net];
+    M.radio.share_min = share.chan < 0 ? 0 : (int)((share.end - t) / 60000) + 1;
     for (int i = 0; i < M.radio.chans; i++) {
         ui_chan_t *c = &M.radio.chan[i];
         gfx_plain(c->name, sizeof c->name, radio_chan_name(&asked, asked.net, i));
@@ -542,6 +661,12 @@ void mesh_sync(void)
         call(p, p->node, u->name, sizeof u->name);
         u->hops = p->hops;
         u->ago_min = (int)((t - p->heard) / 60000);
+        u->node = p->node;
+        u->place = p->place;
+        u->pack = p->pack;
+        u->lat = (int32_t)lround(p->lat * 1e7);
+        u->lon = (int32_t)lround(p->lon * 1e7);
+        u->spot_min = (int)((t - p->spot) / 60000);
         u->far_m = p->place && g.fix ? gps_distance(g.lat, g.lon, p->lat, p->lon) : -1;
     }
     give();
