@@ -45,4 +45,4 @@ Drawing colors also include `black`, `dim` and `dark`. `string`, `table` and `ma
 An app gets 512 KB of memory, 160 shapes per screen, and 0.4 seconds per call. Past that, the watch stops it and shows why. Swiping right closes it.
 
 ## Testing and publishing
-`host/test.sh` (see [building.md](building.md)) opens every app in `apps/`, taps at random, and reports cut or overlapping text. Then run `python tools/apps.py` to refresh `apps/index.txt`. Raise `version` for every change.
+`host/test.sh` (see [building.md](building.md)) opens every app in `apps/`, taps at random, and reports cut or overlapping text. If `src/host/play` has a file with the same name, it is added to the end of the app and run too, so it can use the app's own variables to check it. Then run `python tools/apps.py` to refresh `apps/index.txt`. Raise `version` for every change.

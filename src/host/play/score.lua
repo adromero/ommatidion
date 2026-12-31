@@ -1,0 +1,7 @@
+press(1) press(1) press(2) press(4) press(4)
+assert(a == 2 and b == 0)
+press(5) press(1) press(5)
+assert(a == 3)
+press(5)
+assert(a == 0 and b == 0 and not sure)
+press(1) press(1) press(2)
