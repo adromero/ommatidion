@@ -12,8 +12,8 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Wi-Fi, with up to 6 saved networks
 - Apps from this repository, kept on the SD card ([write one](docs/apps.md))
 - GPS: position, speed, height, and walks saved to the SD card as GPX files
-- LoRa: public text messages with nearby [Meshtastic](https://meshtastic.org) radios, no phone or Wi-Fi needed
-- With the iPhone app: weather, calendar, and app downloads without Wi-Fi
+- LoRa: text channels with nearby Meshtastic and MeshCore radios, no phone or Wi-Fi needed
+- With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
 
 Not there yet: sound, maps, an Android companion.
@@ -30,10 +30,16 @@ Not there yet: sound, maps, an Android companion.
 The watch downloads from this repository's latest release over HTTPS and checks the file before using it. Wi-Fi is on only while it is needed. Saved passwords are stored on the watch without encryption.
 
 ## Radio
-The radio is off until you turn it on. It uses Meshtastic's default public channel, LongFast, on the US frequency 906.875 MHz. Use it only where that band is allowed. Anyone nearby can read what you send. The watch sends its texts and a generated name, never its position. It does not pass on other people's messages, and private Meshtastic messages are not supported.
+The radio is off until you turn it on. There is one radio chip, so it hears one network at a time: [Meshtastic](https://meshtastic.org) or [MeshCore](https://meshcore.io). Each keeps up to 8 channels. Add, share and remove channels in the iPhone app.
+
+- Meshtastic starts on the public LongFast channel at 906.875 MHz. MeshCore starts on the Public channel with the USA and Canada settings, 910.525 MHz.
+- The watch only uses 902 to 928 MHz. Use it only where that band is allowed.
+- Anyone can read an open channel. Private channels are encrypted with a key that you share.
+- The watch sends its texts and a name, never its position. It does not pass on other people's messages.
+- Private messages between two people are not supported yet on either network.
 
 ## iPhone app
-The app in `ios` gives the watch weather, your next 7 days of calendar, and downloads over Bluetooth. It needs iOS 26 and watch version 0.5.0. Pair the watch in iPhone Settings first, then open the app once and allow what you want to use. After that iOS wakes it when the watch asks. Swiping the app away in the app switcher stops that until you open it again.
+The app in `ios` gives the watch weather, your next 7 days of calendar, and downloads over Bluetooth. It also shows the radio's texts and sets up its channels. It needs iOS 26 and watch version 0.5.0, or 0.6.0 for the radio. Pair the watch in iPhone Settings first, then open the app once and allow what you want to use. After that iOS wakes it when the watch asks. Swiping the app away in the app switcher stops that until you open it again.
 
 Your location is rounded to about 10 km before it goes to [Open-Meteo](https://open-meteo.com), and Apple turns it into a place name. Calendar entries go only to the watch.
 
@@ -49,4 +55,4 @@ See [docs/building.md](docs/building.md). Board details are in [docs/hardware-no
 - [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif (Apache-2.0)
 - Pin assignments: [LilyGoLib](https://github.com/Xinyuan-LilyGO/LilyGoLib) (MIT)
 
-MIT licensed. Not affiliated with LilyGo, Apple or Meshtastic.
+MIT licensed. Not affiliated with LilyGo, Apple, Meshtastic or MeshCore.

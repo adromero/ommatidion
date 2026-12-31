@@ -10,12 +10,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#define FREQ_HZ 906875000ULL
-#define SF 11
-#define SYMBOL_US 8192
-#define PREAMBLE 16
-#define POWER_DBM 22
-
 enum { STANDBY = 0x80, SLEEP = 0x84, SET_RX = 0x82, SET_TX = 0x83, REGULATOR = 0x96, CALIBRATE = 0x89, IMAGE = 0x98, PA = 0x95,
        WRITE_REG = 0x0D, READ_REG = 0x1D, WRITE_BUF = 0x0E, READ_BUF = 0x1E, IRQ_SETUP = 0x08, IRQ_GET = 0x12, IRQ_CLEAR = 0x02,
        RF_SWITCH = 0x9D, TCXO = 0x97, FREQ = 0x86, PACKET_TYPE = 0x8A, TX_PARAMS = 0x8E, MODULATION = 0x8B, PACKET = 0x8C,
@@ -26,6 +20,9 @@ static const char *TAG = "lora";
 static const gpio_num_t PINS[] = { BOARD_LORA_RST, BOARD_LORA_BUSY, BOARD_LORA_IRQ };
 static spi_device_handle_t dev;
 static TaskHandle_t owner;
+static radio_setup_t set;
+static uint32_t symbol_us;
+static bool slow;
 static WORD_ALIGNED_ATTR DMA_ATTR uint8_t out[264], in[264];
 
 static bool idle(int ms)
@@ -74,7 +71,7 @@ static void reg_put(int a, int v) { CMD(WRITE_REG, a >> 8, a & 255, v); }
 static int irq(void) { uint8_t v[2]; ask(IRQ_GET, v, 2); return v[0] << 8 | v[1]; }
 static void irq_clear(int m) { CMD(IRQ_CLEAR, m >> 8, m & 255); }
 static int mode(void) { out[0] = STATUS; out[1] = 0; return xfer(2) ? in[1] >> 4 & 7 : 0; }
-static void packet(int n) { CMD(PACKET, PREAMBLE >> 8, PREAMBLE & 255, 0, n, 1, 0); }
+static void packet(int n) { CMD(PACKET, set.preamble >> 8, set.preamble & 255, 0, n, 1, 0); }
 
 static void IRAM_ATTR isr(void *arg)
 {
@@ -92,8 +89,11 @@ static void receive(void)
     gpio_intr_enable(BOARD_LORA_IRQ);
 }
 
+static int bw_code(void) { return set.bw >= 5000 ? 6 : set.bw >= 2500 ? 5 : set.bw >= 1250 ? 4 : 3; }
+
 static bool setup(void)
 {
+    static const uint8_t PEAK[] = { 22, 22, 23, 24, 25, 28 };
     gpio_set_level(BOARD_LORA_RST, 0);
     vTaskDelay(pdMS_TO_TICKS(3));
     gpio_set_level(BOARD_LORA_RST, 1);
@@ -115,22 +115,23 @@ static bool setup(void)
     reg_put(0x08D8, reg_get(0x08D8) | 0x1E);
     CMD(PACKET_TYPE, 1);
     CMD(IMAGE, 0xE1, 0xE9);
-    uint32_t f = (uint32_t)((FREQ_HZ << 25) / 32000000ULL);
+    uint32_t f = (uint32_t)(((uint64_t)set.hz << 25) / 32000000ULL);
     CMD(FREQ, f >> 24, f >> 16 & 255, f >> 8 & 255, f & 255);
     CMD(PA, 4, 7, 0, 1);
     reg_put(0x08E7, 0x38);
-    CMD(TX_PARAMS, POWER_DBM, 4);
-    CMD(MODULATION, SF, 5, 1, 0);
-    CMD(CAD_PARAMS, 2, 25, 10, 0, 0, 0, 0);
+    CMD(TX_PARAMS, (uint8_t)set.dbm, 4);
+    CMD(MODULATION, set.sf, bw_code(), set.cr - 4, slow);
+    CMD(CAD_PARAMS, 2, PEAK[set.sf - 7], 10, 0, 0, 0, 0);
     packet(255);
     reg_put(0x0736, reg_get(0x0736) | 4);
-    reg_put(0x0740, 0x24);
-    reg_put(0x0741, 0xB4);
+    reg_put(0x0740, set.sync >> 8);
+    reg_put(0x0741, set.sync & 255);
+    reg_put(0x0889, set.bw >= 5000 ? reg_get(0x0889) & ~4 : reg_get(0x0889) | 4);
     reg_put(0x08AC, 0x96);
     CMD(BUF_BASE, 0, 0);
     int all = TX_DONE | RX_DONE | PREAMBLE_SEEN | HEADER_OK | HEADER_BAD | CRC_BAD | CAD_DONE | CAD_YES | TIMED_OUT, line = all & ~(PREAMBLE_SEEN | HEADER_OK);
     CMD(IRQ_SETUP, all >> 8, all & 255, line >> 8, line & 255, 0, 0, 0, 0);
-    return reg_get(0x0740) == 0x24 && reg_get(0x0741) == 0xB4 && reg_get(0x08AC) == 0x96;
+    return reg_get(0x0740) == set.sync >> 8 && reg_get(0x0741) == (set.sync & 255) && reg_get(0x08AC) == 0x96;
 }
 
 void lora_close(void)
@@ -149,8 +150,11 @@ void lora_close(void)
     bus_put();
 }
 
-bool lora_open(void)
+bool lora_open(const radio_setup_t *s)
 {
+    set = *s;
+    symbol_us = (uint32_t)((10000ULL << set.sf) / set.bw);
+    slow = symbol_us >= 16000;
     owner = xTaskGetCurrentTaskHandle();
     if (!bus_get()) return false;
     xl9555_output(XIO_LORA_RF_SW, true);
@@ -174,7 +178,7 @@ bool lora_open(void)
     gpio_isr_handler_add(BOARD_LORA_IRQ, isr, NULL);
     gpio_wakeup_enable(BOARD_LORA_IRQ, GPIO_INTR_HIGH_LEVEL);
     receive();
-    ESP_LOGI(TAG, "listening, mode %d", mode());
+    ESP_LOGI(TAG, "listening on %u kHz, SF%d, BW %u, CR 4/%d, mode %d", (unsigned)(set.hz / 1000), set.sf, set.bw / 10, set.cr, mode());
     return true;
 }
 
@@ -220,7 +224,7 @@ bool lora_busy(void)
     if (q & (RX_DONE | HEADER_OK)) return true;
     if (q & PREAMBLE_SEEN) {
         irq_clear(PREAMBLE_SEEN);
-        vTaskDelay(pdMS_TO_TICKS(PREAMBLE * SYMBOL_US / 1000 + 60));
+        vTaskDelay(pdMS_TO_TICKS(set.preamble * symbol_us / 1000 + 60));
         if (irq() & (RX_DONE | HEADER_OK)) return true;
     }
     gpio_intr_disable(BOARD_LORA_IRQ);
@@ -236,8 +240,8 @@ bool lora_busy(void)
 
 int lora_air_ms(int n)
 {
-    int bits = 8 * n - 4 * SF + 44, k = bits > 0 ? (bits + 4 * SF - 1) / (4 * SF) : 0;
-    return (int)(((PREAMBLE + 4.25f) + 8 + k * 5) * SYMBOL_US / 1000);
+    int bits = 8 * n - 4 * set.sf + 44, per = 4 * (set.sf - 2 * slow), k = bits > 0 ? (bits + per - 1) / per : 0;
+    return (int)((set.preamble + 12.25f + k * set.cr) * symbol_us / 1000);
 }
 
 bool lora_send(const uint8_t *b, int n)
@@ -262,5 +266,5 @@ bool lora_send(const uint8_t *b, int n)
     return ok;
 }
 
-bool lora_alive(void) { return mode() == 5 && reg_get(0x0741) == 0xB4; }
+bool lora_alive(void) { return mode() == 5 && reg_get(0x0741) == (set.sync & 255); }
 int lora_noise(void) { uint8_t v; ask(RSSI_NOW, &v, 1); return -v / 2; }

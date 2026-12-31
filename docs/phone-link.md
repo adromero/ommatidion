@@ -11,8 +11,13 @@ Each piece is `kind, id, flags` and then data. Flag 1 marks the first piece, fla
 | `03` DAYS | phone | up to 24 `E` month, day, weekday, start and end in minutes (-1 for all day), title, place |
 | `04` BODY | phone | same id as the request; status (2 bytes) and size (4 bytes), little endian, then the data |
 | `05` NO | phone | the kind that failed, then 1 not allowed, 2 no internet, 3 too big, 4 no location |
+| `06` LOOK | phone | `1` while its radio screen is open, else `0`. The watch then sends RADIO and POSTS, and again after every change. |
+| `07` SET | phone | new radio settings, in the format of RADIO |
+| `08` SAY | phone | channel number, text |
 | `41` HELLO | watch | protocol version, watch version, battery % |
 | `42` ASK WEATHER, `43` ASK DAYS | watch | empty |
 | `44` FETCH | watch | an https address |
+| `45` RADIO | watch | `R` network (0 Meshtastic, 1 MeshCore), on, Meshtastic preset and slot (0 for automatic), MeshCore kHz, bandwidth in 100 Hz, spreading factor, coding rate, name; up to 8 `C` per network: network, name, key in hex; `S` state, heard, broken, kHz in use |
+| `46` POSTS | watch | newest first, `P` id, own, channel, state, hops, Unix time, sender, text |
 
 `src/host/talk.txt` holds sample messages. The app's tests check that it writes them exactly; the watch's tests check that it reads them.

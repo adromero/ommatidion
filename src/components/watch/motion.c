@@ -32,6 +32,9 @@ extern const uint8_t bhi_fw_end[]   asm("_binary_BHI260AP_fw_end");
 #define READ_CACHE_US  (2LL * 1000000)
 #define I2C_FAST_HZ    1000000
 #define RW_LEN         240
+#define REST_AFTER_MS  600000
+#define REST_HZ        3.0f
+#define REST_POLL_MS   1000
 
 static i2c_master_dev_handle_t s_i2c;
 static struct bhy2_dev s_dev;
@@ -42,6 +45,7 @@ static volatile bool s_gesture_seen, s_moved;
 static const uint8_t HINTS[] = { BHY2_SENSOR_ID_WRIST_TILT_GESTURE, BHY2_SENSOR_ID_WAKE_GESTURE, BHY2_SENSOR_ID_GLANCE_GESTURE };
 static bool s_hint[sizeof HINTS], s_any;
 static raise_t s_raise; static bool s_dark, s_watch, s_hinted; static int64_t s_w0, s_wlast, s_wmove; static int s_wn;
+static bool s_rest; static float s_rx, s_ry, s_rz;
 EXT_RAM_BSS_ATTR static uint8_t s_fifo[2048];
 
 static uint32_t s_day;
@@ -353,6 +357,33 @@ static void watch(bool on)
     if (on) { s_w0 = s_wmove = s_wlast = esp_timer_get_time(); s_wn = 0; s_acc_new = false; s_raise.prev = false; s_raise.still = 0; }
     bhy2_set_virt_sensor_cfg(BHY2_SENSOR_ID_ACC, on ? 50.0f : 0.0f, 0, &s_dev);
 }
+static void rest(bool on)
+{
+    if (on == s_rest) return;
+    s_rest = on;
+    triggers(!on);
+    s_acc_new = false;
+    s_raise.prev = false;
+    s_raise.still = 0;
+    s_rx = s_ry = s_rz = 0;
+    bhy2_set_virt_sensor_cfg(BHY2_SENSOR_ID_ACC, on ? REST_HZ : 50.0f, 0, &s_dev);
+    if (!on) s_wmove = s_wlast = esp_timer_get_time();
+    ESP_LOGI(TAG, "%s", on ? "lying still, resting" : "moved, watching again");
+}
+static bool rest_moved(void)
+{
+    fifo_poll();
+    if (s_bad) return s_bad == 1;
+    if (!s_acc_new) return false;
+    s_acc_new = false;
+    float x = s_acc.x / 4096.f, y = s_acc.y / 4096.f, z = s_acc.z / 4096.f;
+    if (s_rx == 0 && s_ry == 0 && s_rz == 0) { s_rx = x; s_ry = y; s_rz = z; return false; }
+    x -= s_rx; y -= s_ry; z -= s_rz;
+    return x * x + y * y + z * z > .06f * .06f;
+}
+void motion_rest(bool on) { if (s_dark && s_watch) rest(on); }
+bool motion_resting(void) { return s_rest; }
+bool motion_rest_due(void) { return s_dark && s_watch && !s_rest && motion_still_ms() > REST_AFTER_MS; }
 void motion_raise_arm(void)
 {
     if (!s_booted || !s_wrist || s_dark) return;
@@ -361,15 +392,16 @@ void motion_raise_arm(void)
 void motion_raise_stop(void)
 {
     if (!s_dark) return;
-    s_dark = false; if (s_isr) gpio_intr_disable(BOARD_SENSOR_INT);
+    s_dark = false; s_rest = false; if (s_isr) gpio_intr_disable(BOARD_SENSOR_INT);
     watch(false); triggers(false);
 }
 int64_t motion_still_ms(void) { return s_dark && s_watch ? (esp_timer_get_time() - s_wmove) / 1000 : 0; }
 bool motion_raise_watching(void) { return s_dark && s_watch; }
-uint32_t motion_raise_ms(void) { return s_any || esp_timer_get_time() - s_wmove < 700000 ? 40 : 250; }
+uint32_t motion_raise_ms(void) { return s_rest ? REST_POLL_MS : s_any || esp_timer_get_time() - s_wmove < 700000 ? 40 : 250; }
 bool motion_raise_poll(void)
 {
     if (!s_dark) return false;
+    if (s_rest) { if (rest_moved()) rest(false); return false; }
     int64_t now = esp_timer_get_time();
     if (!s_watch) { s_hinted = s_gesture_seen; watch(true); return false; }
     s_gesture_seen = false; fifo_poll(); if (s_gesture_seen) s_hinted = true;

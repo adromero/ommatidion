@@ -6,8 +6,8 @@ enum Talk {
     static let head = 3
 
     enum Kind: UInt8 {
-        case hi = 0x01, weather, days, body, no
-        case hello = 0x41, askWeather, askDays, fetch
+        case hi = 0x01, weather, days, body, no, look, set, say
+        case hello = 0x41, askWeather, askDays, fetch, radio, posts
     }
 
     enum Refusal: UInt8, Error {

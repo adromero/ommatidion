@@ -3,6 +3,7 @@
 #include <string.h>
 #include "app_events.h"
 #include "ble.h"
+#include "mesh.h"
 #include "power.h"
 #include "talk.h"
 #include "ui.h"
@@ -30,8 +31,11 @@ static volatile uint32_t wanted;
 static struct { int state, error; int64_t since, got; } ask[2];
 static struct { bool open; uint8_t id; char *to; int most, n, size, status, error; } fetch;
 static uint8_t ids;
+EXT_RAM_BSS_ATTR static char set_text[1600], say_text[240], out_text[TALK_MOST];
+EXT_RAM_BSS_ATTR static radio_conf_t set_conf;
+static volatile bool looking;
 
-enum { DO_HELLO = 1, DO_WEATHER = 2, DO_DAYS = 4 };
+enum { DO_HELLO = 1, DO_WEATHER = 2, DO_DAYS = 4, DO_RADIO = 8, DO_POSTS = 16 };
 
 static void take(void) { xSemaphoreTake(lock, portMAX_DELAY); }
 static void give(void) { xSemaphoreGive(lock); }
@@ -70,6 +74,8 @@ static void run(void *arg)
         }
         if (w & DO_WEATHER) send(TALK_ASK_WEATHER, 0, "");
         if (w & DO_DAYS) send(TALK_ASK_DAYS, 0, "");
+        if (w & DO_RADIO && mesh_report(out_text, sizeof out_text)) send(TALK_RADIO, 0, out_text);
+        if (w & DO_POSTS) { mesh_posts(out_text, sizeof out_text); send(TALK_POSTS, 0, out_text); }
     }
 }
 
@@ -85,7 +91,7 @@ void link_up(bool on)
 {
     if (up == on) return;
     up = on;
-    met = false;
+    met = looking = false;
     ESP_LOGI(TAG, "phone app %s", on ? "here" : "gone");
     take();
     in.open = false;
@@ -136,6 +142,9 @@ void link_piece(const uint8_t *b, int n)
     else if (talk_add(&in, &p)) {
         news = true;
         if (in.kind == TALK_HI) met = true;
+        if (in.kind == TALK_LOOK) looking = in.text[0] == '1';
+        if (in.kind == TALK_SET && in.n < (int)sizeof set_text) memcpy(set_text, in.text, in.n + 1);
+        if (in.kind == TALK_SAY && in.n < (int)sizeof say_text) memcpy(say_text, in.text, in.n + 1);
         if (in.kind == TALK_WEATHER) {
             bool ok = talk_weather(in.text, &fresh_weather);
             if (ok) weather = fresh_weather;
@@ -154,7 +163,27 @@ void link_piece(const uint8_t *b, int n)
         }
     }
     give();
+    if (news && in.kind == TALK_LOOK && looking) want(DO_RADIO | DO_POSTS);
     if (news) tell();
+}
+
+void link_radio(void) { if (looking) want(DO_RADIO | DO_POSTS); }
+
+void link_work(void)
+{
+    static char say[sizeof say_text];
+    bool on = M.set.radio, set = false, good = false;
+    take();
+    if (set_text[0]) { set = true; good = radio_read(set_text, &set_conf, &on); set_text[0] = 0; }
+    strcpy(say, say_text);
+    say_text[0] = 0;
+    give();
+    if (set) {
+        ESP_LOGI(TAG, "radio settings from the phone: %s", good ? "taken" : "refused");
+        if (good) { mesh_conf(&set_conf); if (on != M.set.radio) ui_action(UA_RADIO, on); }
+        want(DO_RADIO | DO_POSTS);
+    }
+    if (say[0] >= '0' && say[0] < '0' + RADIO_CHANS && say[1] == '\t' && say[2]) mesh_say(say[0] - '0', say + 2);
 }
 
 bool link_ready(void) { return up && met; }

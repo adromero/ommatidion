@@ -1,6 +1,6 @@
 #pragma once
 #include "gfx.h"
-enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_WEATHER,S_HOURS,S_DAYS,S_EVENT,S_COUNT };
+enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_WEATHER,S_HOURS,S_DAYS,S_EVENT,S_CHANS,S_COUNT };
 enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ,UA_ASK };
 enum { N_TEXT,N_MISSED,N_MAIL,N_DATE,N_OTHER };
 enum { P_OFF,P_WAIT,P_JOINING,P_READY };
@@ -14,9 +14,11 @@ typedef struct { char id[17],name[21],about[65]; uint8_t color; bool here; int v
 #define ITEMS_MAX 24
 enum { RS_OFF,RS_STARTING,RS_ON,RS_FAILED };
 enum { PS_WAITING,PS_SENT,PS_HEARD,PS_ALONE };
-#define POSTS_MAX 24
+#define POSTS_MAX 40
+#define CHANS_MAX 8
 #define PEERS_MAX 40
-typedef struct { uint32_t id; char from[40],text[204]; int8_t hh,mm; uint8_t state,hops; bool mine,direct; } ui_post_t;
+typedef struct { uint32_t id; char from[40],text[204]; int8_t hh,mm; uint8_t state,hops,chan; bool mine,direct,fresh; } ui_post_t;
+typedef struct { char name[34]; bool open; int fresh; } ui_chan_t;
 typedef struct { char name[40]; uint8_t hops; int ago_min; float far_m; } ui_peer_t;
 extern ui_post_t ui_posts[POSTS_MAX]; extern ui_peer_t ui_peers[PEERS_MAX]; extern int ui_post_n,ui_peer_n;
 enum { L_WEATHER,L_DAYS };
@@ -41,7 +43,7 @@ typedef struct {
     struct { int state,error,percent; char version[16]; bool went_back; } upd;
     struct { int state,error,percent; bool card; } shop;
     struct { bool on,seen,fix,walking; double lat,lon; float alt_m,kmh,hdop,walk_m; int used,view,on_s,walk_s,saved; uint8_t snr[12]; } gps;
-    struct { int state,fresh,heard; } radio;
+    struct { int state,fresh,heard,net,room,chans; ui_chan_t chan[CHANS_MAX]; } radio;
     struct { bool up; struct { int state,error,age_min; } ask[2]; } app;
     ui_set_t set;
 } ui_model_t;

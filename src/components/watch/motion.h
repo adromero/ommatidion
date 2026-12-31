@@ -27,3 +27,6 @@ void      motion_history(uint32_t h[MOTION_HIST_DAYS]);
 bool      motion_accel_begin(void);
 bool      motion_accel_read(int16_t *x, int16_t *y, int16_t *z);
 void      motion_accel_end(void);
+void motion_rest(bool on);
+bool motion_resting(void);
+bool motion_rest_due(void);

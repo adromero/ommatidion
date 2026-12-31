@@ -68,9 +68,14 @@ struct Screen: View {
 
     var body: some View {
         let _ = desk.tick
+        NavigationStack { home }.tint(Ink.green)
+    }
+
+    private var home: some View {
         ScrollView {
             VStack(spacing: 16) {
                 watchPanel
+                radioPanel
                 weatherPanel
                 daysPanel
                 Link("Weather by Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
@@ -105,6 +110,16 @@ struct Screen: View {
                 LabeledContent("Version", value: watch.version)
             }
             if watch.state == .notAllowed { Key(label: "Open Settings", color: Ink.green) { settings() } }
+        }
+    }
+
+    private var radioPanel: some View {
+        Panel(title: "Radio", color: Ink.red) {
+            Text("Text nearby Meshtastic or MeshCore radios through the watch, and choose its channels.")
+            NavigationLink { RadioScreen(watch: watch) } label: {
+                Text("Open radio").font(.system(.body, design: .monospaced).weight(.semibold)).foregroundStyle(Ink.back)
+                    .frame(maxWidth: .infinity, minHeight: 48).background(Ink.red, in: .rect(cornerRadius: 8))
+            }.buttonStyle(.plain)
         }
     }
 

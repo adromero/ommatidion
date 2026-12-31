@@ -29,7 +29,7 @@
 #include "media.h"
 #include "pmode.h"
 #include "app_events.h"
-#include "night.h"
+#include "diary.h"
 #include "net.h"
 #include "update.h"
 #include "store.h"
@@ -136,9 +136,9 @@ void ui_action(int a, int32_t v)
     case UA_APP_OPEN: store_open(ui_items[v].id); break;
     case UA_GPS: gps_set(v); sync_gps(); break;
     case UA_WALK: gps_walk(v); sync_gps(); if (!v) { M.gps.saved = 0; store_walk(); gps_set(false); sync_gps(); } break;
-    case UA_RADIO: M.set.radio = v; save(); mesh_set(v); break;
-    case UA_SAY: mesh_say(ui_say_text()); break;
-    case UA_READ: mesh_seen(); break;
+    case UA_RADIO: if (v > 1) mesh_net(v - 2); M.set.radio = v > 0; save(); mesh_set(v > 0); mesh_sync(); break;
+    case UA_SAY: mesh_say(v, ui_say_text()); break;
+    case UA_READ: mesh_seen(v); break;
     case UA_ASK: link_ask(v); break;
     case UA_BUZZ: buzz(VIB_CALL); buzz_at = ms() + 1500; buzz_until = ms() + 60000; break;
     case UA_ALARM_STOP: buzz_until = 0; break;
@@ -198,8 +198,8 @@ static void event(const app_event_t *e)
     case EV_MEDIA: sync_media(); ui_dirty(); break;
     case EV_WIFI: sync_net(); break;
     case EV_SD: if (e->a == 2) { buzz(VIB_NOTIF); break; } if (e->a == 1) store_opened(); store_sync(); break;
-    case EV_LINK: link_sync(); ui_dirty(); break;
-    case EV_MESH_ALERT: if (e->a && !M.set.quiet) buzz(VIB_MESH); mesh_sync(); break;
+    case EV_LINK: link_work(); link_sync(); ui_dirty(); break;
+    case EV_MESH_ALERT: if (e->a && !M.set.quiet) buzz(VIB_MESH); mesh_sync(); link_radio(); break;
     case EV_OTA: { update_info_t u; update_get(&u); sync_net(); if (u.state == UPD_READY && !restart_at) { restart_at = ms() + 1500; wake(); } last_use = ms(); break; }
     case EV_APP: if (e->a == 1 && !btn) { btn = true; btn_long = false; btn_t = ms(); } break;
     case EV_TOUCH_INT: if (display_tap_begin()) tapping = true; break;
@@ -236,12 +236,11 @@ static void app(void *arg)
         if (buzz_until) { if (now > buzz_until || (ui_screen() != S_CALL && ui_screen() != S_TIMEUP)) buzz_until = 0; else if (now >= buzz_at) { buzz(VIB_CALL); buzz_at = now + 1800; } if (wait > 200 && buzz_until) wait = 200; }
         if (!kept && wait > 1000) wait = 1000;
         TickType_t tk = pdMS_TO_TICKS(wait); app_event_t e; if (xQueueReceive(q, &e, tk || !wait ? tk : 1) == pdTRUE) { int k = 0; do { event(&e); } while (++k < 8 && xQueueReceive(q, &e, 0) == pdTRUE); }
-#ifdef NIGHT_TEST
-        night_tick(ms());
-#endif
+        diary_tick(ms());
         if (ui_app_open() && run_data_changed()) store_save(run_data());
         if (btn) btn_poll();
         if (!display_is_on() && motion_raise_watching() && motion_raise_poll()) wake();
+        { static bool resting; if (display_is_on()) resting = false; else { if (motion_rest_due() && !power_vbus() && !tapping) motion_rest(true); else if (power_vbus()) motion_rest(false); bool r = motion_resting(); if (r != resting) { resting = r; if (pmode_tap_wake()) display_touch_rest(r); } } }
         if (tapping) { int r = display_tap_poll(); if (r) tapping = false; if (r == 1) wake(); }
         { static int net; int w = display_is_on() ? ui_wants_net() : 0; if (w == 2 && ui_screen() != S_UPDATE && link_ready()) w = 0; if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w == 1); net_hold(NET_FOR_SOON, w == 2); } }
         if (!kept && ms() > 12000) { kept = true; update_healthy(); }

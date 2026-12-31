@@ -15,6 +15,10 @@ final class Watch: NSObject {
     private(set) var version = ""
     private(set) var battery = -1
     private(set) var lastAsk = ""
+    private(set) var radio: Radio?
+    private(set) var posts: [RadioPost] = []
+    @ObservationIgnored private var looking = false
+    var radioOld: Bool { !version.isEmpty && version.compare("0.6.0", options: .numeric) == .orderedAscending }
 
     let desk: Desk
     @ObservationIgnored private var central: CBCentralManager!
@@ -48,7 +52,24 @@ final class Watch: NSObject {
         if p.state == .connected { p.discoverServices([Self.service]) } else { central.connect(p) }
     }
 
+    func lookAtRadio(_ on: Bool) {
+        looking = on
+        send(.init(kind: .look, load: Data((on ? "1" : "0").utf8)))
+    }
+
+    func set(_ r: Radio) {
+        radio = r
+        send(.init(kind: .set, load: Data(r.text.utf8)))
+    }
+
+    func say(_ text: String, on channel: Int) {
+        let t = Talk.clean(text, most: 200)
+        guard !t.isEmpty else { return }
+        send(.init(kind: .say, load: Data("\(channel)\t\(t)".utf8)))
+    }
+
     private func drop() {
+        radio = nil
         rx = nil
         queue = []
         writing = false
@@ -88,6 +109,8 @@ final class Watch: NSObject {
             if f.count >= 3 { version = String(f[1]); battery = Int(f[2]) ?? -1 }
             return
         }
+        if m.kind == .radio { if let r = Radio(String(decoding: m.load, as: UTF8.self)) { radio = r }; return }
+        if m.kind == .posts { posts = RadioPost.read(String(decoding: m.load, as: UTF8.self)); return }
         lastAsk = switch m.kind { case .askWeather: "weather"; case .askDays: "calendar"; case .fetch: "the internet"; default: "" }
         Task { await awake { if let r = await self.desk.answer(m) { self.send(r) } } }
     }
@@ -146,6 +169,7 @@ extension Watch: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPer
         rx = c.service?.characteristics?.first { $0.uuid == Self.toWatch }
         state = .joined
         send(.init(kind: .hi, load: Data("\(Talk.version)".utf8)))
+        if looking { lookAtRadio(true) }
         push(weather: true)
     }
 

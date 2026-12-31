@@ -10,4 +10,6 @@ void link_piece(const uint8_t *b, int n);
 bool link_ready(void);
 void link_ask(int kind);
 void link_sync(void);
+void link_work(void);
+void link_radio(void);
 int  link_fetch(const char *url, char *to, int most, int *n, void (*moved)(int percent));

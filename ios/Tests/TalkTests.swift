@@ -19,6 +19,41 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(made, kept)
     }
 
+    func testRadio() throws {
+        var r = Radio()
+        r.name = "Mara"
+        r.channels = [.tastic: [.init(name: "", key: Data([1])), .secret("Hikers", net: .tastic)], .core: [.init(name: "Public", key: Channel.corePublic), .hashtag("#Test")]]
+        XCTAssertEqual(r.channels[.core]?[1].key, Data(hex: "9cd8fcf22a47333b591d96a2b848b73f"))
+        let back = try XCTUnwrap(Radio(r.text + "S\t2\t9\t1\t906875\n"))
+        XCTAssertTrue(back.same(r))
+        XCTAssertEqual(back.tuned, 906875)
+        XCTAssertEqual(r.tunedSlot, 20)
+        XCTAssertTrue(r.channels[.tastic]![0].isOpen(.tastic))
+        XCTAssertFalse(r.channels[.tastic]![1].isOpen(.tastic))
+        let same = "R\t1\t1\t4\t0\t910525\t625\t7\t5\tMara\nC\t0\t\t01\nC\t1\tPublic\t8b3387e9c5cdea6ac9e5edbaa115cd72\nC\t1\t#test\t9cd8fcf22a47333b591d96a2b848b73f\n"
+        XCTAssertEqual(Radio(same)?.text, same)
+        XCTAssertNil(Radio("nonsense"))
+        for n in Radio.Net.allCases {
+            r.net = n
+            for c in r.here {
+                let f = try XCTUnwrap(Invite.read(try XCTUnwrap(Invite.link(c, r)).absoluteString))
+                XCTAssertEqual(f.channels, [c])
+                XCTAssertEqual(f.net, n)
+                if n == .tastic { XCTAssertEqual(f.preset, 0); XCTAssertEqual(f.slot, 20) }
+            }
+        }
+        let known = try XCTUnwrap(Invite.read("https://meshtastic.org/e/#CgMSAQESBggBQANIAQ"))
+        XCTAssertEqual(known.channels, [.init(name: "", key: Data([1]))])
+        XCTAssertEqual(Invite.read("meshcore://channel/add?name=Public&secret=8b3387e9c5cdea6ac9e5edbaa115cd72")?.channels.first?.name, "Public")
+        for bad in ["", "hello", "https://example.com/e/#CgMSAQE", "https://meshtastic.org/e/#%%%", "meshcore://channel/add?name=x&secret=12"] { XCTAssertNil(Invite.read(bad), bad) }
+        XCTAssertEqual(Data(key: "AQ=="), Data([1]))
+        XCTAssertEqual(Data(key: "izOH6cXN6mrJ5e26oRXNcg=="), Channel.corePublic)
+        let p = RadioPost.read("P\t0000beef\t0\t1\t0\t2\t1767139200\tRidge\tGood morning\nbroken\n")
+        XCTAssertEqual(p.count, 1)
+        XCTAssertEqual(p.first?.status, "2 hops away")
+        for _ in 0..<20000 { _ = Proto.read(Data((0..<Int.random(in: 0...40)).map { _ in UInt8.random(in: 0...255) })) }
+    }
+
     func testJoin() {
         for size in [0, 1, 17, 18, 500, 6144] {
             let m = Talk.Message(kind: .fetch, id: 9, load: Data(repeating: 65, count: size))

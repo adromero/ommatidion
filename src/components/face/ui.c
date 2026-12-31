@@ -12,7 +12,7 @@ static uint32_t note_id; static float scroll[S_COUNT]; static float wheel,wheel_
 typedef struct { int16_t x,y,w,h; int act; int32_t arg; } zone_t;
 typedef struct { uint16_t*fb; int s,n; uint32_t g,use; zone_t z[40]; } slot_t;
 static slot_t sl[6],*cs=sl,*ts; static __thread slot_t *rs; static int nsl; static uint32_t gen=1,uses; static zone_t press; static bool pressed,repaint; static uint64_t quiet_t;
-enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH,Z_POST,Z_PICK,Z_WNEXT,Z_EVENT };
+enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH,Z_POST,Z_PICK,Z_WNEXT,Z_EVENT,Z_CHAN,Z_SAY,Z_SAYTO };
 enum { T_QUIET,T_SAVER,T_PHONE,T_RAISE,T_GLASS,T_H24,T_TOUCH };
 static void zone(int x,int y,int w,int h,int act,int32_t arg){ if(rs&&rs->n<40) rs->z[rs->n++]=(zone_t){x,y,w,h,act,arg}; }
 static int64_t t_end=-1; static int32_t t_left=0,t_len=600000; static bool t_run;
@@ -219,21 +219,25 @@ static void s_gps(void){ gfx_clear(); gfx_ghost(); bool w=M.gps.walking; head(w?
         gfx_text(48,y,22,"SPEED",AL,C_G); gfx_text(362,y,22,fm("%.1f MPH",M.gps.kmh<1?0:M.gps.kmh/1.609344f),AR,C_P); gfx_text(48,y+38,22,"HEIGHT",AL,C_G); gfx_text(362,y+38,22,isnan(M.gps.alt_m)?"-":fm("%d FT",(int)lroundf(M.gps.alt_m*3.28084f)),AR,C_P); if(!w){ gfx_text(48,y+76,22,"SATELLITES",AL,C_G); gfx_text(362,y+76,22,fm("%d",M.gps.used),AR,C_P); } }
     if(w)one("END WALK",UA_WALK,0,C_R); else two("TURN OFF",UA_GPS,0,C_R,"WALK",UA_WALK,1,C_G); }
 static uint32_t post_id; static ui_post_t *post(void){ for(int i=0;i<ui_post_n;i++)if(ui_posts[i].id==post_id)return &ui_posts[i]; return 0; }
+static int ch_sel=-1,say_to; static bool mine_ch(const ui_post_t*p){ return ch_sel<0||p->chan==ch_sel; } static int shown_n(void){ int n=0; for(int i=0;i<ui_post_n;i++)n+=mine_ch(&ui_posts[i]); return n; }
+static const char *ch_name(int i){ return i>=0&&i<M.radio.chans?M.radio.chan[i].name:"ALL CHANNELS"; } static const char *mesh_word(void){ return M.radio.net?"MESHCORE":"MESHTASTIC"; }
 static const char*const PW[]={"SENDING","SENT","HEARD","NO ONE NEAR"};
-static void s_radio(void){ gfx_clear(); gfx_ghost(); int st=M.radio.state;
-    if(st!=RS_ON&&st!=RS_STARTING){ head("RADIO",0,C_R); mid(112,30,st==RS_FAILED?"NO ANSWER":"RADIO IS OFF",st==RS_FAILED?C_R:C_P); wrap(44,176,22,40,"TEXT NEARBY MESHTASTIC RADIOS. NO PHONE OR WI-FI. EVERYONE NEAR CAN READ IT.",330,0,5,C_HINT); one("TURN ON",UA_RADIO,1,C_R); return; }
-    int o=(int)scroll[S_RADIO],first=o/62; if(!ui_post_n){ mid(168,30,st==RS_ON?"LISTENING":"STARTING",C_P); mid(228,22,fm("%d RADIOS HEARD",ui_peer_n),C_G); mid(268,22,"NO TEXTS YET",C_HINT); }
-    for(int i=first;i<ui_post_n&&i<first+5;i++){ int y=92+i*62-o; const ui_post_t*p=&ui_posts[i]; if(y>=70&&y<=336)row(y,62,p->mine?p->text:p->from,p->mine?PW[p->state&3]:p->hh>=0?clk(p->hh,p->mm):"",p->mine?C_G:p->direct?C_A:C_R,i<M.radio.fresh,Z_POST,(int32_t)p->id); }
-    gfx_rect(0,0,SW,84,C_BG); head("RADIO",fm("%d",ui_post_n),C_R); gfx_rect(0,384,SW,118,C_BG); two("NEARBY",Z_GO,S_PEERS,C_B,"SEND",Z_GO,S_SAY,C_R); }
+static void s_radio(void){ gfx_clear(); gfx_ghost(); int st=M.radio.state; if(ch_sel>=M.radio.chans)ch_sel=-1;
+    if(st!=RS_ON&&st!=RS_STARTING){ head("RADIO",0,C_R); mid(104,30,st==RS_FAILED?"NO ANSWER":"RADIO IS OFF",st==RS_FAILED?C_R:C_P); wrap(44,158,22,38,"TEXT RADIOS NEARBY. NO PHONE OR WI-FI.",330,0,3,C_HINT); mid(254,20,"TURN ON WITH",C_G); row(286,58,"MESHTASTIC",M.radio.net==0?"LAST USED":"",C_R,false,UA_RADIO,2); row(344,58,"MESHCORE",M.radio.net==1?"LAST USED":"",C_B,false,UA_RADIO,3); return; }
+    int o=(int)scroll[S_RADIO],first=o/62,k=0,n=shown_n(); if(!n){ mid(196,30,st==RS_ON?"LISTENING":"STARTING",C_P); mid(256,22,fm("%d RADIOS HEARD",ui_peer_n),C_G); mid(296,22,"NO TEXTS YET",C_HINT); }
+    for(int i=0;i<ui_post_n;i++){ const ui_post_t*p=&ui_posts[i]; if(!mine_ch(p))continue; int y=148+(k++)*62-o; if(k<=first||y>384)continue; if(y>=130&&y<=336)row(y,62,p->mine?p->text:p->from,p->mine?PW[p->state&3]:p->hh>=0?clk(p->hh,p->mm):"",p->mine?C_G:p->direct?C_A:C_R,p->fresh,Z_POST,(int32_t)p->id); }
+    gfx_rect(0,0,SW,146,C_BG); head(mesh_word(),fm("%d",n),C_R); row(88,54,ch_name(ch_sel),">",C_B,false,Z_GO,S_CHANS); gfx_rect(0,384,SW,118,C_BG); two("NEARBY",Z_GO,S_PEERS,C_B,"SEND",Z_SAY,ch_sel<0?0:ch_sel,C_R); }
+static void s_chans(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_CHANS],first=o/62,n=M.radio.chans; for(int i=first;i<=n&&i<first+5;i++){ int y=92+i*62-o,c=i-1; if(y<70||y>336)continue; int f=c<0?M.radio.fresh:M.radio.chan[c].fresh; row(y,62,ch_name(c),f?fm("%d NEW",f):c<0?"":M.radio.chan[c].open?"OPEN":"PRIVATE",c<0?C_P:M.radio.chan[c].open?C_R:C_G,c==ch_sel,Z_CHAN,c); }
+    if(n<3)wrap(44,n<2?250:306,20,34,"ADD CHANNELS IN THE PHONE APP.",330,0,2,C_HINT); gfx_rect(0,0,SW,84,C_BG); head("CHANNELS",0,C_R); gfx_rect(0,384,SW,118,C_BG); one(M.radio.net?"USE MESHTASTIC":"USE MESHCORE",UA_RADIO,M.radio.net?2:3,C_B); }
 static void s_post(void){ gfx_clear(); gfx_ghost(); const ui_post_t*p=post(); if(!p){ mid(236,28,"GONE",C_P); return; } gfx_text_fit(48,48,28,p->from,AL,C_P,p->hh>=0?216:310); if(p->hh>=0)gfx_text(362,51,22,clk(p->hh,p->mm),AR,C_R);
     int skip=(int)(scroll[S_POST]/44),L=wrap(40,104,24,44,p->text,334,skip,5,C_P); int mx=(L-5)*44; if(mx<0)mx=0; if(scroll[S_POST]>mx)scroll[S_POST]=mx; if(L>skip+5)gfx_tri(195,324,215,324,205,334,C_A);
-    mid(346,22,p->mine?p->state==PS_HEARD?"PASSED ON BY OTHERS":p->state==PS_ALONE?"NO ONE PASSED IT ON":PW[p->state&3]:p->direct?"ONLY TO YOU":p->hops?fm("%d HOP%s AWAY",p->hops,p->hops>1?"S":""):"HEARD DIRECTLY",C_G); two("LATER",Z_BACK,0,C_G,p->mine?"SEND":"ANSWER",Z_GO,S_SAY,C_R); }
+    mid(338,22,p->mine?p->state==PS_HEARD?"PASSED ON BY OTHERS":p->state==PS_ALONE?"NO ONE PASSED IT ON":PW[p->state&3]:p->direct?"ONLY TO YOU":p->hops?fm("%d HOP%s AWAY",p->hops,p->hops>1?"S":""):"HEARD DIRECTLY",C_G); if(M.radio.chans>1)gfx_text(205,366,20,ch_name(p->chan),AC,C_B); two("LATER",Z_BACK,0,C_G,p->mine?"SEND":"ANSWER",Z_SAY,p->chan,C_R); }
 static void s_peers(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_PEERS],first=o/62; if(!ui_peer_n)mid(210,26,"NONE HEARD YET",C_P);
     for(int i=first;i<ui_peer_n&&i<first+5;i++){ int y=92+i*62-o; const ui_peer_t*p=&ui_peers[i]; if(y>=70&&y<=336)row(y,62,p->name,p->far_m>=0?far_text(p->far_m):p->ago_min<1?"NOW":p->ago_min<60?fm("%d MIN",p->ago_min):fm("%d H",p->ago_min/60),p->hops?C_B:C_G,false,0,0); }
     gfx_rect(0,0,SW,84,C_BG); head("NEARBY",fm("%d",ui_peer_n),C_B); gfx_rect(0,384,SW,118,C_BG); one("RADIO OFF",UA_RADIO,0,C_R); }
 static const char*const QUICK[]={"Hello out there","Anyone out there?","Can you hear me?","On my way","Yes","Thank you"};
 static void s_say(void){ lst("SEND",0,C_R); row(88,54,"TYPE IT",">",C_A,false,Z_GO,S_WRITE); for(int i=0;i<6;i++)row(142+i*54,54,QUICK[i],0,C_P,false,Z_PICK,i); }
-static void s_tell(void){ lst("TO EVERYONE",0,C_R); wrap(40,102,24,40,k_buf,334,0,5,C_P); mid(316,20,"PUBLIC: ANYONE NEAR",C_A); mid(346,20,"CAN READ IT",C_A); two("BACK",Z_BACK,0,C_G,"SEND",UA_SAY,0,C_R); }
+static void s_tell(void){ gfx_clear(); gfx_ghost(); if(say_to>=M.radio.chans)say_to=0; bool open=M.radio.chan[say_to].open; gfx_text_fit(44,42,24,fm("TO %s",ch_name(say_to)),AL,C_R,322); gfx_line(30,80,380,80,2.4f,C_R); wrap(40,102,24,40,k_buf,334,0,5,C_P); mid(316,20,open?"ANYONE NEAR CAN READ IT":"PRIVATE CHANNEL",open?C_A:C_G); if(M.radio.chans>1){ mid(352,22,"CHANGE CHANNEL",C_B); zone(0,306,SW,78,Z_SAYTO,0); } two("BACK",Z_BACK,0,C_G,"SEND",UA_SAY,0,C_R); }
 static const char*const LE[]={"","PHONE SAYS NO","NO INTERNET","TOO BIG","NO LOCATION","NO ANSWER","NO ANSWER"};
 static bool from_phone(int i,const char*t,rgb_t c){ int e=M.app.ask[i].error; bool busy=M.app.ask[i].state==L_ASKING; if(M.app.ask[i].age_min>=0)return true; head(t,0,c);
     if(!M.app.up){ mid(130,28,M.phone==P_READY?"NO PHONE APP":"NO PHONE",C_R); wrap(44,196,22,40,"THIS COMES FROM THE " OS_NAME " APP. OPEN IT ON YOUR PHONE ONCE.",330,0,4,C_P); return false; }
@@ -254,7 +258,7 @@ static void s_days(void){ gfx_clear(); gfx_ghost(); if(!from_phone(L_DAYS,"CALEN
     gfx_rect(0,0,SW,84,C_BG); head("CALENDAR",M.app.ask[L_DAYS].state==L_ASKING?"ASKING":M.app.ask[L_DAYS].error?"FAILED":fm("%s %d",WD[M.wday%7],M.day),C_A); gfx_rect(0,384,SW,118,C_BG); one("REFRESH",UA_ASK,L_DAYS,C_A); }
 static void s_event(void){ gfx_clear(); gfx_ghost(); if(event_i>=ui_event_n){ mid(236,28,"GONE",C_P); return; } const ui_event_t*e=&ui_events[event_i]; rgb_t c=today(e)?C_A:C_B; head(today(e)?"TODAY":fm("%s %d",WD[e->wday%7],e->day),0,c);
     if(e->from<0)mid(108,34,"ALL DAY",c); else mid(108,34,e->to>e->from?fm("%s - %s",clk(e->from/60,e->from%60),clk(e->to/60%24,e->to%60)):clk(e->from/60,e->from%60),c); int n=wrap(44,172,26,42,e->what[0]?e->what:"BUSY",326,0,3,C_P); if(n>3)n=3; wrap(44,184+n*42,22,36,e->where,326,0,n>2?1:2,C_G); one("BACK",Z_BACK,0,C_G); }
-static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app,s_gps,s_radio,s_post,s_peers,s_say,s_write,s_tell,s_weather,s_hours,s_days,s_event};
+static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app,s_gps,s_radio,s_post,s_peers,s_say,s_write,s_tell,s_weather,s_hours,s_days,s_event,s_chans};
 #define ROWS 16
 static uint16_t *work[2]; static slot_t *pb; static int ps;
 static void serial(void(*f)(int),int a,int b){ f(a); f(b); }
@@ -279,7 +283,7 @@ int ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET?1:cur==S_UPD
 bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||cur==S_WRITE||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
 static bool urgent(int s){ return s==S_CALL||s==S_TIMEUP||s==S_PASSKEY; }
 static void finish(void){ if(tgt<0)return; if(settle==1){ if(ts)cs=ts; if(tgt==S_FACE)sp=0; else if(tgt_back){ if(sp)sp--; } else if(!urgent(cur)&&cur!=S_CONTROL){ if(sp<8)stack[sp++]=cur; } cur=tgt; } ts=0; tgt=-1; off=0; repaint=true; if(cs->s!=cur||cs->g!=gen)dirty=true; }
-static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP||s==S_RADIO||s==S_POST||s==S_PEERS||s==S_HOURS||s==S_DAYS)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_WRITE){ k_buf[0]=0; k_set=-1; gen++; } if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); if(s==S_WEATHER||s==S_DAYS){ int i=s==S_DAYS,a=M.app.ask[i].age_min; if(a<0||a>=(i?2:20))ui_action(UA_ASK,i); } }
+static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP||s==S_RADIO||s==S_POST||s==S_PEERS||s==S_HOURS||s==S_DAYS||s==S_CHANS)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_WRITE){ k_buf[0]=0; k_set=-1; gen++; } if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); if(s==S_WEATHER||s==S_DAYS){ int i=s==S_DAYS,a=M.app.ask[i].age_min; if(a<0||a>=(i?2:20))ui_action(UA_ASK,i); } }
 static float off0; static int held;
 static void begin(int s,int dx,int dy,bool back){ off0=0; held=0; if(tgt>=0){settle=1;finish();} if(!back)enter(s); if(stale||direct)render(cs,cur); dirx=dx;diry=dy;tgt_back=back;off=0;settle=0; ts=draw_ahead(s); tgt=s; }
 static int back_to(void){ return sp?stack[sp-1]:S_FACE; }
@@ -324,10 +328,13 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     case Z_EVENT: event_i=z.arg; go_slide(S_EVENT); break;
     case Z_PICK: strcpy(k_buf,QUICK[z.arg]); go_slide(S_TELL); break;
     case Z_WNEXT: { const char*c=k_buf; while(*c==' ')c++; if(*c)go_slide(S_TELL); break; }
-    case UA_SAY: if(M.radio.state==RS_ON)ui_action(UA_SAY,0); while(sp>1&&stack[sp-1]!=S_RADIO)sp--; go_back(); break;
-    case UA_RADIO: ui_action(UA_RADIO,z.arg); if(cur==S_PEERS)go_back(); break;
+    case UA_SAY: if(M.radio.state==RS_ON)ui_action(UA_SAY,say_to); while(sp>1&&stack[sp-1]!=S_RADIO)sp--; go_back(); break;
+    case UA_RADIO: if(z.arg>1)ch_sel=-1; ui_action(UA_RADIO,z.arg); if(cur==S_PEERS||cur==S_CHANS)go_back(); break;
+    case Z_CHAN: ch_sel=z.arg; scroll[S_RADIO]=0; go_back(); break;
+    case Z_SAY: say_to=z.arg; go_slide(S_SAY); break;
+    case Z_SAYTO: say_to=(say_to+1)%(M.radio.chans?M.radio.chans:1); break;
     case Z_KSET: k_set=z.arg; break;
-    case Z_KEYIN: { size_t n=strlen(k_buf); if(n<(cur==S_WRITE?160:63)){ k_buf[n]=(char)z.arg; k_buf[n+1]=0; } k_set=-1; break; }
+    case Z_KEYIN: { size_t n=strlen(k_buf); if(n<(cur==S_WRITE?(M.radio.room>20&&M.radio.room<160?M.radio.room:160):63)){ k_buf[n]=(char)z.arg; k_buf[n+1]=0; } k_set=-1; break; }
     case Z_KDEL: { size_t n=strlen(k_buf); if(n)k_buf[n-1]=0; break; }
     case Z_KJOIN: if(strlen(k_buf)>=8){ ui_action(UA_NET_JOIN,0); go_back(); } break;
     case UA_NET_JOIN: k_buf[0]=0; ui_action(UA_NET_JOIN,0); go_back(); break;
@@ -338,7 +345,7 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     default: ui_action(z.act,z.arg); } }
 static bool dn; static uint64_t tn; static int ox,oy,lx,ly,axis; static uint64_t t0,tl; static float s0; static int slider,grab,low,light0; static bool caught; static uint64_t scrolled;
 static void do_slide(int x){ int p=(x-44)*100/322; p=p<0?0:p>100?100:p; if(slider==Z_SLIDE_LIGHT)M.set.light=p<4?4:p; else if(slider==Z_SLIDE_BUZZ)M.set.buzz=p; else { float v=(x-170)/170.f; M.media.vol=v<0?0:v>1?1:v; } dirty=true; gen++; }
-static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_RADIO&&ui_post_n>4&&M.radio.state==RS_ON?(ui_post_n-4)*62.f:s==S_PEERS&&ui_peer_n>4?(ui_peer_n-4)*62.f:s==S_HOURS&&ui_weather.hours>5?(ui_weather.hours-5)*62.f:s==S_DAYS&&ui_event_n>4&&M.app.ask[L_DAYS].age_min>=0?(ui_event_n-4)*62.f:s==S_NOTE||s==S_POST?2000.f:0; }
+static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_RADIO&&shown_n()>3&&M.radio.state==RS_ON?shown_n()*62.f-236:s==S_CHANS&&M.radio.chans>3?(M.radio.chans-3)*62.f:s==S_PEERS&&ui_peer_n>4?(ui_peer_n-4)*62.f:s==S_HOURS&&ui_weather.hours>5?(ui_weather.hours-5)*62.f:s==S_DAYS&&ui_event_n>4&&M.app.ask[L_DAYS].age_min>=0?(ui_event_n-4)*62.f:s==S_NOTE||s==S_POST?2000.f:0; }
 static bool tray_ok(void){ if(cur!=S_APPS&&maxscroll(cur)<=0)return oy<96; return oy<76&&!caught&&s0<=.01f&&(!scrolled||(int64_t)(t0-scrolled)>900); }
 static zone_t *hit(int x,int y){ for(int i=cs->n-1;i>=0;i--){ zone_t*z=&cs->z[i]; if(x>=z->x&&x<z->x+z->w&&y>=z->y&&y<z->y+z->h)return z; } return 0; }
 static void unpress(void){ if(pressed){ pressed=false; repaint=true; } }
@@ -392,7 +399,7 @@ bool ui_tick(uint64_t t){ int nap=napp(); float dt=now?(float)(t-now):0; if(dt>6
     int w=(int)lroundf(wheel); if(cur==S_APPS&&w!=wheel_last)ui_action(UA_TICK,0); wheel_last=w;
     if(r_state){ bool in=cur==S_APP||tgt==S_APP; for(int i=0;i<sp;i++)in|=stack[i]==S_APP; if(!in)app_stop(); else if(r_state==R_ON&&cur==S_APP&&tgt<0&&!dn){ int e=run_every(); if(e&&now-r_beat>=(uint64_t)e)app_do(J_TICK,0,0,0); } }
     static uint64_t beat; if((cur==S_TIMER&&t_run&&now-beat>=250)||(cur==S_WATCH&&w_run&&now-beat>=70)||(cur==S_MUSIC&&M.media.playing&&now-beat>=1000)){ beat=now;dirty=true; }
-    static int was=-1; if(cur!=was&&tgt<0){ if(was==S_RADIO)ui_action(UA_READ,0); was=cur; }
+    static int was=-1; if(cur!=was&&tgt<0){ if(was==S_RADIO)ui_action(UA_READ,ch_sel); was=cur; }
     if(tgt>=0){ show=true; if(settle){ float span=dirx?SW:SH,g=settle==1?span:0; off+=(g-off)*(1-expf(-dt/42)); if(fabsf(g-off)<3)finish(); } }
     bool sliding=tgt<0&&((cur==S_APPS&&(wheel_goal>=0||(dn&&axis==2)))||(dn&&axis==2&&maxscroll(cur)>0)); if(!sliding&&stale)dirty=true;
     if(dirty&&tgt<0){ dirty=false; if(sliding)direct=stale=true; else render(cs,cur); show=true; }
