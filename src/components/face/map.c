@@ -21,6 +21,7 @@ static const rgb_t COLOR[] = { 0x10303c, 0x1b4a5c, 0x4a4438, 0x2f5a48, 0x5d9a78,
 static const float WIDTH[] = { 0, 3, 1.6f, 2, 3.2f, 4, 5.5f };
 FAR static int16_t cross[SH][CROSS];
 FAR static uint8_t crosses[SH];
+static uint16_t *sheet;
 
 static uint32_t number(read_t *r)
 {
@@ -122,6 +123,39 @@ static bool seen(float x0, float y0, float x1, float y1)
     return !((x0 < -8 && x1 < -8) || (x0 > SW + 8 && x1 > SW + 8) || (y0 < -8 && y1 < -8) || (y0 > SH + 8 && y1 > SH + 8));
 }
 
+static inline void mix(uint16_t *p, uint32_t c, int a)
+{
+    uint32_t d = *p, q = (d | d << 16) & 0x07E0F81F;
+    q = (q + (((c - q) * (uint32_t)a) >> 5)) & 0x07E0F81F;
+    *p = (uint16_t)(q | q >> 16);
+}
+
+static void stroke(float x0, float y0, float x1, float y1, float w, rgb_t color)
+{
+    uint16_t solid = (uint16_t)((color >> 8 & 0xF800) | (color >> 5 & 0x07E0) | (color >> 3 & 0x1F));
+    uint32_t c = (solid | (uint32_t)solid << 16) & 0x07E0F81F;
+    bool steep = fabsf(y1 - y0) > fabsf(x1 - x0);
+    float a = steep ? y0 : x0, b = steep ? y1 : x1, m = steep ? x0 : y0, k = steep ? x1 : y1;
+    if (a > b) { float t = a; a = b; b = t; t = m; m = k; k = t; }
+    float slope = b - a > 1e-3f ? (k - m) / (b - a) : 0, high = w / 2 * sqrtf(1 + slope * slope), end = w * .35f;
+    int from = (int)ceilf(a - end), to = (int)floorf(b + end), along = steep ? SH : SW, across = steep ? SW : SH;
+    int next = steep ? 1 : SW;
+    if (from < 0) from = 0;
+    if (to >= along) to = along - 1;
+    m += (from - a) * slope + .5f;
+    for (int i = from; i <= to; i++, m += slope) {
+        float lo = m - high, hi = m + high;
+        int p = (int)floorf(lo), q = (int)floorf(hi);
+        if (q < 0 || p >= across) continue;
+        uint16_t *at = steep ? sheet + i * SW + p : sheet + p * SW + i;
+        if (p == q) { if (p >= 0) mix(at, c, (int)((hi - lo) * 32)); continue; }
+        if (p >= 0) mix(at, c, (int)((p + 1 - lo) * 32));
+        at += next;
+        for (int j = p + 1; j < q; j++, at += next) if (j >= 0 && j < across) *at = solid;
+        if (q < across) mix(at, c, (int)((hi - q) * 32));
+    }
+}
+
 static void segment(float x0, float y0, float x1, float y1, float w, rgb_t c)
 {
     if (!seen(x0, y0, x1, y1)) return;
@@ -132,7 +166,7 @@ static void segment(float x0, float y0, float x1, float y1, float w, rgb_t c)
         float t = q[i] / p[i];
         if (p[i] < 0) { if (t > a) a = t; } else if (t < b) b = t;
     }
-    if (a < b) gfx_line(x0 + a * dx, y0 + a * dy, x0 + b * dx, y0 + b * dy, w, c);
+    if (a < b) stroke(x0 + a * dx, y0 + a * dy, x0 + b * dx, y0 + b * dy, w, c);
 }
 
 static void edge(float x0, float y0, float x1, float y1)
@@ -176,6 +210,7 @@ static void layer(const map_view_t *v, const map_tile_t *t, int kind)
             for (uint32_t i = 0; i < n && !r.bad; i++) {
                 step(&r, &x, &y);
                 put(&f, x, y, &qx, &qy);
+                if (i && i + 1 < n && fabsf(qx - px) + fabsf(qy - py) < 1.5f) continue;
                 if (i && kind == WATER) edge(px, py, qx, qy);
                 else if (i) segment(px, py, qx, qy, WIDTH[kind] * (t->z == MAP_WIDE ? .65f : 1), COLOR[kind]);
                 px = qx;
@@ -195,6 +230,7 @@ static void on_view(const map_view_t *v, map_spot_t s, float *x, float *y)
 
 void map_draw(uint16_t *to, const map_view_t *v, const map_tile_t *t, int n, const map_spot_t *trail, int trail_n)
 {
+    sheet = to;
     gfx_target(to);
     gfx_clear();
     for (int kind = WATER; kind < NAME; kind++) for (int i = 0; i < n; i++) if (map_touches(v, t[i].z, t[i].x, t[i].y)) layer(v, &t[i], kind);
