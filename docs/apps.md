@@ -10,9 +10,11 @@ It starts with a header:
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: tools
+-- author: your-github-name
 ```
 
-The name has up to 14 characters, the description up to 64. Colors: `white green blue red amber`. File names use only a-z and 0-9.
+The name has up to 14 characters, the description up to 64. Colors: `white green blue red amber`. Kinds: `tools money fitness games travel radio other`. File names use only a-z and 0-9.
 
 ## Functions the watch calls
 All are optional.
@@ -45,4 +47,6 @@ Drawing colors also include `black`, `dim` and `dark`. `string`, `table` and `ma
 An app gets 512 KB of memory, 160 shapes per screen, and 0.4 seconds per call. Past that, the watch stops it and shows why. Swiping right closes it.
 
 ## Testing and publishing
-`host/test.sh` (see [building.md](building.md)) opens every app in `apps/`, taps at random, and reports cut or overlapping text. If `src/host/play` has a file with the same name, it is added to the end of the app and run too, so it can use the app's own variables to check it. Then run `python tools/apps.py` to refresh `apps/index.txt`. Raise `version` for every change.
+`python tools/try.py FILE` opens the app, taps at random, and reports cut or overlapping text. [Sending in an app](publishing.md) explains how to share it.
+
+If `src/host/play` has a file with the same name, it is added to the end of the app and run too, so it can use the app's own variables to check it. `python tools/apps.py` refreshes the lists in `apps`. On GitHub that happens by itself.

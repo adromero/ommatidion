@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 
-from apps import index
+from apps import stale
 from strip_comments import strip
 
 BAD = {
@@ -34,8 +34,7 @@ for name in sorted(set(listed.stdout.splitlines())):
     for k in found:
         print(f'{name}: {k}')
         bad = 1
-with open(os.path.join(root, "apps", "index.txt"), newline="") as f:
-    if f.read() != index():
-        print("apps/index.txt is out of date: run tools/apps.py")
-        bad = 1
+for name in stale():
+    print(f'apps/{name} is out of date: run tools/apps.py')
+    bad = 1
 sys.exit(bad)

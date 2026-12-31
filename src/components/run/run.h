@@ -37,6 +37,9 @@ void run_data_set(const char *text);
 const char *run_data(void);
 bool run_data_changed(void);
 
-typedef struct { char id[17], name[21], about[65]; int version, api, color; } run_info_t;
+typedef struct { char id[17], name[21], about[65]; char author[40]; int version, api, color, kind; } run_info_t;
+enum { RUN_TOOLS, RUN_MONEY, RUN_FITNESS, RUN_GAMES, RUN_TRAVEL, RUN_RADIO, RUN_OTHER, RUN_KINDS };
+extern const char *const run_kinds[RUN_KINDS];
+int run_kind(const char *name);
 bool run_info(const char *source, size_t n, run_info_t *out);
 int run_color(const char *name);

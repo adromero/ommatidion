@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: tools
+-- author: adromero
 
 local MAIN = { "7", "8", "9", "DEL", "AC", "4", "5", "6", "*", "/", "1", "2", "3", "+", "-", "0", ".", "x", "(", ")" }
 local MORE = { "sin", "cos", "tan", "DEL", "AC", "ln", "log", "sqrt", "abs", "^", "pi", "e", "ans", "^2", "DEG", "asin", "acos", "atan", "(", ")" }

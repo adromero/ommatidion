@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: amber
+-- kind: games
+-- author: adromero
 
 local a = tonumber(recall("a", "0")) or 0
 local b = tonumber(recall("b", "0")) or 0

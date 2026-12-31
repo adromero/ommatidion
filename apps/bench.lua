@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: blue
+-- kind: tools
+-- author: adromero
 
 local TOOLS = { "OHMS LAW", "RESISTOR", "DBM", "ANTENNA", "SUBNET" }
 local BANDS = { [0] = "BLACK", "BROWN", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "VIOLET", "GRAY", "WHITE", "GOLD", "SILVER" }

@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: red
+-- kind: games
+-- author: adromero
 
 local N, SIZE, MINES = 6, 56, 6
 local X0, Y0 = 205 - N * SIZE // 2, 84

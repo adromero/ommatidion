@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: tools
+-- author: adromero
 
 local n = tonumber(recall("n", "0")) or 0
 

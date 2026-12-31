@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: amber
+-- kind: games
+-- author: adromero
 
 local FLOOR = 372
 local best = tonumber(recall("best", "0")) or 0

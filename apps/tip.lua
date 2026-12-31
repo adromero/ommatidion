@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: money
+-- author: adromero
 
 local cents, people, page = 0, 1, 1
 local rate = tonumber(recall("rate", "20")) or 20

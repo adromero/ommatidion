@@ -10,14 +10,16 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Touch, button and raise to wake
 - Steps, stopwatch, timer, calculator, torch
 - Wi-Fi, with up to 6 saved networks
-- Apps from this repository, kept on the SD card ([write one](docs/apps.md))
+- Apps from this repository, kept on the SD card ([see them all](https://adromero.github.io/ommatidion/), [send in your own](docs/publishing.md))
 - GPS: position, speed, height, and walks saved to the SD card as GPX files
 - Map: roads, water and your trail, turning as you drive. Seen areas stay on the SD card and work without the phone
 - LoRa: text channels with nearby Meshtastic and MeshCore radios, no phone or Wi-Fi needed
-- Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
-- Pack, Tripwire and Dead drop: friends, sensors and notes over long-range radio ([how](docs/radio-tools.md))
 - With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
+
+Written for 0.8.0, not yet tried on a watch:
+- Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
+- Pack, Tripwire and Dead drop: friends, sensors and notes over long-range radio ([how](docs/radio-tools.md))
 
 Not there yet: sound, an Android companion.
 

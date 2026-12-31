@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: tools
+-- author: adromero
 
 local WORDS = {}
 for w in ([[APPLES AVOCADOS BACON BAGELS BANANAS BATTERIES BEANS BEEF BEER BERRIES BLEACH BREAD BROCCOLI BUTTER CABBAGE CAKE

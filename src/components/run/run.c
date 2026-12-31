@@ -388,6 +388,14 @@ static bool field(const char *s, size_t n, const char *name, char *out, size_t m
     return false;
 }
 
+const char *const run_kinds[RUN_KINDS] = { "TOOLS", "MONEY", "FITNESS", "GAMES", "TRAVEL", "RADIO", "OTHER" };
+
+int run_kind(const char *name)
+{
+    for (int i = 0; i < RUN_OTHER; i++) if (!strcmp(name, run_kinds[i])) return i;
+    return RUN_OTHER;
+}
+
 bool run_info(const char *s, size_t n, run_info_t *o)
 {
     char v[12];
@@ -397,5 +405,7 @@ bool run_info(const char *s, size_t n, run_info_t *o)
     o->api = field(s, n, "api", v, sizeof v) ? atoi(v) : 1;
     o->color = field(s, n, "color", v, sizeof v) ? run_color(v) : -1;
     if (o->color < 0) o->color = RC_GREEN;
+    o->kind = field(s, n, "kind", v, sizeof v) ? run_kind(v) : RUN_OTHER;
+    if (!field(s, n, "author", o->author, sizeof o->author)) o->author[0] = 0;
     return true;
 }

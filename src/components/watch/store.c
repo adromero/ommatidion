@@ -38,7 +38,7 @@
 #define DATA HOME "/data"
 #define WALKS HOME "/walks"
 #define MOST 65536
-#define INDEX_MOST 8192
+#define INDEX_MOST 32768
 
 enum { DO_SCAN, DO_LOOK, DO_GET, DO_DROP, DO_OPEN, DO_WALK, DO_MAP };
 enum { E_NONE, E_NO_WIFI, E_NO_ANSWER, E_BAD_COPY, E_NO_CARD, E_FULL, E_CARD };
@@ -203,7 +203,9 @@ static void scan(void)
         strlcpy(a->id, id, sizeof a->id);
         strlcpy(a->name, o.name, sizeof a->name);
         strlcpy(a->about, o.about, sizeof a->about);
+        strlcpy(a->author, o.author, sizeof a->author);
         a->color = o.color;
+        a->kind = o.kind;
         a->version = o.version;
         a->here = true;
     }
@@ -248,19 +250,19 @@ static int bring(const char *name, char *b, int most, int *n)
 static void take_line(char *line)
 {
     ui_item_t a = { 0 };
-    char hex[65], color[8];
+    char hex[65], color[8], kind[12];
     uint8_t hash[32];
     int api, at = 0;
     unsigned size;
-    if (sscanf(line, "%16s %d %d %u %64s %7s %n", a.id, &a.latest, &api, &size, hex, color, &at) != 6 || !at) return;
-    char *bar = strchr(line + at, '|');
-    if (!good_id(a.id) || api > RUN_API || size > MOST || strlen(hex) != 64 || !bar || a.latest < 1) return;
+    if (sscanf(line, "%16s %d %d %u %64s %7s %11s %n", a.id, &a.latest, &api, &size, hex, color, kind, &at) != 7 || !at) return;
+    char *bar = strchr(line + at, '|'), *by = bar ? strchr(bar + 1, '|') : NULL;
+    if (!good_id(a.id) || api > RUN_API || size > MOST || strlen(hex) != 64 || !by || a.latest < 1) return;
     for (int i = 0; i < 32; i++) {
         unsigned b;
         if (sscanf(hex + 2 * i, "%2x", &b) != 1) return;
         hash[i] = (uint8_t)b;
     }
-    *bar = 0;
+    *bar = *by = 0;
     take();
     int i = find(a.id);
     if (i < 0 && count < ITEMS_MAX) {
@@ -273,6 +275,8 @@ static void take_line(char *line)
     }
     if (i >= 0) {
         items[i].latest = a.latest;
+        items[i].kind = run_kind(kind);
+        strlcpy(items[i].author, by + 1, sizeof items[i].author);
         items[i].size = size;
         memcpy(hashes[i], hash, 32);
     }
@@ -282,7 +286,7 @@ static void take_line(char *line)
 static int look(void)
 {
     char *b = heap_caps_malloc(INDEX_MOST + 1, MALLOC_CAP_SPIRAM), *save = NULL;
-    int n, e = b ? bring("index.txt", b, INDEX_MOST, &n) : E_NO_ANSWER;
+    int n, e = b ? bring("list.txt", b, INDEX_MOST, &n) : E_NO_ANSWER;
     if (!e) for (char *l = strtok_r(b, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) take_line(l);
     free(b);
     return e;

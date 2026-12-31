@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: games
+-- author: adromero
 
 local X, Y, R = 205, 236, 146
 local best = tonumber(recall("best", "0")) or 0

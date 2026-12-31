@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: blue
+-- kind: travel
+-- author: adromero
 
 local level = tonumber(recall("level", "1")) or 1
 local row = tonumber(recall("row", "0")) or 0

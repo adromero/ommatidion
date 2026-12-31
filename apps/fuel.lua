@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: blue
+-- kind: travel
+-- author: adromero
 
 local ASK = { { "ODOMETER", "MILES" }, { "GALLONS", "AS ON THE PUMP" }, { "YOU PAID", "TOTAL" } }
 local MOST = 24

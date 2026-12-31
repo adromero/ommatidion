@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: red
+-- kind: fitness
+-- author: adromero
 
 local NAMES = { "SQUAT", "BENCH PRESS", "DEADLIFT", "SHOULDER PRESS", "BARBELL ROW", "PULL UP", "CURL", "LEG PRESS", "LUNGE", "DIP", "LAT PULLDOWN", "LEG CURL" }
 local BAR = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }

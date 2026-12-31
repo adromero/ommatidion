@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: green
+-- kind: games
+-- author: adromero
 
 local LAMP = { { 8, 84, "green" }, { 208, 84, "red" }, { 8, 256, "amber" }, { 208, 256, "blue" } }
 local best = tonumber(recall("best", "0")) or 0

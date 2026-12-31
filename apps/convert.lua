@@ -3,6 +3,8 @@
 -- version: 2
 -- api: 1
 -- color: amber
+-- kind: tools
+-- author: adromero
 
 local PAIRS = {
   { "MILES", "KM", 1.609344 }, { "F", "C", 0 }, { "POUNDS", "KG", 0.45359237 },

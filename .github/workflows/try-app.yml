@@ -1,0 +1,54 @@
+name: Try app
+on:
+  pull_request_target:
+    paths: ['apps/**']
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: try-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  try:
+    if: github.event.pull_request.user.login != github.repository_owner || startsWith(github.event.pull_request.head.ref, 'app-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Take the one app file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | .status + " " + .filename' > "$RUNNER_TEMP/changed"
+          if [ "$(wc -l < "$RUNNER_TEMP/changed")" -ne 1 ] || ! grep -qxE '(added|modified) apps/[a-z0-9]{1,16}\.lua' "$RUNNER_TEMP/changed"; then
+            echo 'Send in exactly one file: apps/NAME.lua, where NAME uses only a-z and 0-9.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          file=$(cut -d' ' -f2 "$RUNNER_TEMP/changed")
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "refs/pull/$NUMBER/head"
+          [ "$(git rev-parse FETCH_HEAD)" = "$HEAD" ]
+          mkdir "$RUNNER_TEMP/app"
+          git cat-file blob "FETCH_HEAD:$file" > "$RUNNER_TEMP/app/$(basename "$file")"
+      - run: pip install ziglang==0.17.1
+      - name: Test it
+        env:
+          WHO: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -o pipefail
+          python tools/try.py "$RUNNER_TEMP"/app/*.lua --user "$WHO" --out "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/said" || code=$?
+          { echo '```'; tail -40 "$RUNNER_TEMP/said" | cut -c1-300 | tr -d '`'; echo '```'; echo 'Pictures of the app are under Artifacts on this page.'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${code:-0}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/out/*.png
+          if-no-files-found: ignore
+          retention-days: 30

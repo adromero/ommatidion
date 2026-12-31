@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: amber
+-- kind: money
+-- author: adromero
 
 local KINDS = { "FOOD", "HOME", "CAR", "FUN", "SHOPPING", "OTHER" }
 local MOST_LOG = 40

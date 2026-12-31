@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: blue
+-- kind: games
+-- author: adromero
 
 local N, SIZE = 4, 68
 local X0, Y0 = 205 - N * SIZE // 2, 104

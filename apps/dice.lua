@@ -3,6 +3,8 @@
 -- version: 1
 -- api: 1
 -- color: amber
+-- kind: games
+-- author: adromero
 
 local PIPS = { { 5 }, { 1, 9 }, { 1, 5, 9 }, { 1, 3, 7, 9 }, { 1, 3, 5, 7, 9 }, { 1, 3, 4, 6, 7, 9 } }
 local count = tonumber(recall("count", "2")) or 2

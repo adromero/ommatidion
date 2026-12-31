@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Free apps for the Ommatidion watch OS on the LilyGo T-Watch Ultra.">
+<title>Ommatidion apps</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<header>
+  <h1 data-draw="OMMATIDION APPS">Ommatidion apps</h1>
+  <p>Free apps for the T-Watch Ultra running <a href="https://github.com/adromero/ommatidion">Ommatidion</a>. To install one, open Get apps on the watch.</p>
+</header>
+<main>
+  <div class="bar">
+    <div id="kinds" role="group" aria-label="Category"></div>
+    <input id="find" type="search" placeholder="Search apps" aria-label="Search apps">
+  </div>
+  <p id="none" hidden>No app matches. Try another word or category.</p>
+  <ul id="apps"></ul>
+  <noscript>This list needs JavaScript. The apps are also <a href="https://github.com/adromero/ommatidion/tree/main/apps">on GitHub</a>.</noscript>
+</main>
+<footer>
+  <h2 data-draw="MAKE YOUR OWN">Make your own</h2>
+  <p>An app is one text file written in Lua. Send it in on GitHub: it is tested automatically, then a person reviews it before it appears here.</p>
+  <p><a class="go" href="https://github.com/adromero/ommatidion/blob/main/docs/publishing.md">How to send one in</a></p>
+</footer>
+<script src="data.js"></script>
+<script src="page.js"></script>
+</html>
