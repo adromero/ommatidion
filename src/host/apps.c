@@ -5,9 +5,12 @@ static char src[65536]; static char kept[RUN_DATA];
 static int shots;
 static bool start(const char*code,int n,const char*data){ ui_home(); run(5); ui_go(S_APPS); run(5); ui_item_count=1; ui_items[0].here=true; ui_go(S_ITEM); acts[UA_APP_OPEN]=0; run(40);
   tap(300,430); if(acts[UA_APP_OPEN]!=1||ui_screen()!=S_APP){ printf("%s: did not open from its page (screen %d)\n",nm,ui_screen()); bad++; ui_home(); return false; } ui_app_loaded(code,n,data,0); run(3); return !run_error()[0]; }
-static void look(void){ nq=0; chk=true; ui_dirty(); run(1); chk=false; }
+static char shown[65536]; static int shown_n; static char told[4096];
+static void seen(int x,int y,int w,int h,const char*s){ hook(x,y,w,h,s); int n=(int)strlen(s); if(chk&&shown_n+n+3<(int)sizeof shown){ shown[shown_n++]='\n'; memcpy(shown+shown_n,s,n); shown_n+=n; shown[shown_n]='\n'; shown[shown_n+1]=0; } }
+static void look(void){ nq=0; shown_n=0; shown[0]=0; chk=true; ui_dirty(); run(1); chk=false; const run_list_t*l=run_list(); if(!l||run_error()[0]||ui_screen()!=S_APP)return;
+  for(int i=0;i<l->ops;i++){ if(l->op[i].op!=OP_TEXT&&l->op[i].op!=OP_KEY)continue; const char*t=l->text+l->op[i].text; char q[80]; snprintf(q,80,"\n%s\n",t); if(!*t||strstr(shown,q)||strstr(told,q))continue; printf("%s: SHORTENED \"%s\"\n",nm,t); bad++; if(strlen(told)+strlen(q)<sizeof told)strcat(told,q); } }
 static void hostile(const char*name,const char*code,const char*want){ nm=name; ui_items[0]=(ui_item_t){.id="x",.name="TEST",.about="X",.here=true,.version=1,.color=2}; start(code,(int)strlen(code),""); for(int i=0;i<4;i++){ tap(205,200); run(20); } int64_t t=us(); look(); if(!strstr(run_error(),want)){ printf("%s: said '%s', expected '%s'\n",name,run_error(),want); bad++; } if(us()-t>3000000){ printf("%s: slow\n",name); bad++; } tap(205,430); run(60); if(ui_screen()==S_APP||run_list()){ printf("%s: did not close\n",name); bad++; } }
-int main(int c,char**v){ run_init(&PORT); static uint16_t rows[2][SW*16]; uint16_t*pp[6]; for(int k=0;k<6;k++)pp[k]=pic[k]; data(); items(); ui_init(pp,6,rows[0],rows[1]); gfx_text_hook=hook; srand(5);
+int main(int c,char**v){ run_init(&PORT); static uint16_t rows[2][SW*16]; uint16_t*pp[6]; for(int k=0;k<6;k++)pp[k]=pic[k]; data(); items(); ui_init(pp,6,rows[0],rows[1]); gfx_text_hook=seen; srand(5);
   for(int i=2;i<c;i++){ FILE*f=fopen(v[i],"rb"); int n=(int)fread(src,1,sizeof src-1,f); fclose(f); src[n]=0; const char*b=strrchr(v[i],'/'); nm=b?b+1:v[i]; run_info_t o; if(!run_info(src,(size_t)n,&o)){ printf("%s: no header\n",nm); bad++; continue; }
     if(strlen(o.name)>14||o.api>RUN_API||!o.about[0]){ printf("%s: header not usable\n",nm); bad++; } ui_items[0]=(ui_item_t){.color=(uint8_t)o.color,.here=true,.version=1}; strcpy(ui_items[0].name,o.name); strcpy(ui_items[0].about,o.about);
     if(!start(src,n,"")){ printf("%s: %s\n",nm,run_error()); bad++; continue; } look(); char p[300]; snprintf(p,300,"%s/app%d.raw",v[1],shots++); save(p);

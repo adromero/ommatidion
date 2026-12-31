@@ -1,6 +1,6 @@
 -- name: Convert
 -- about: Miles, pounds, gallons, inches, feet and temperature.
--- version: 1
+-- version: 2
 -- api: 1
 -- color: amber
 
@@ -30,7 +30,8 @@ end
 function draw()
   local p = PAIRS[pick]
   local from, to = back and p[2] or p[1], back and p[1] or p[2]
-  key(84, 28, 242, 48, p[1] .. " / " .. p[2], 20, "amber")
+  key(84, 28, 242, 48, "", 20, "amber")
+  text(205, 41, 22, p[1] .. " / " .. p[2], "black")
   text(44, 94, 26, (minus and "-" or "") .. (typed == "" and "0" or typed), "white", "left")
   text(366, 96, 22, from, "green", "right")
   text(44, 134, 32, answer(), "amber", "left")
