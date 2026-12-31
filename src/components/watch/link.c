@@ -1,5 +1,6 @@
 #include "link.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "app_events.h"
 #include "ble.h"
@@ -34,6 +35,7 @@ static uint8_t ids;
 EXT_RAM_BSS_ATTR static char set_text[1600], say_text[240], out_text[TALK_MOST];
 EXT_RAM_BSS_ATTR static radio_conf_t set_conf;
 static volatile bool looking;
+static volatile int phone_v;
 
 enum { DO_HELLO = 1, DO_WEATHER = 2, DO_DAYS = 4, DO_RADIO = 8, DO_POSTS = 16 };
 
@@ -141,7 +143,7 @@ void link_piece(const uint8_t *b, int n)
     if (p.kind == TALK_BODY) body(&p);
     else if (talk_add(&in, &p)) {
         news = true;
-        if (in.kind == TALK_HI) met = true;
+        if (in.kind == TALK_HI) { met = true; phone_v = atoi(in.text); }
         if (in.kind == TALK_LOOK) looking = in.text[0] == '1';
         if (in.kind == TALK_SET && in.n < (int)sizeof set_text) memcpy(set_text, in.text, in.n + 1);
         if (in.kind == TALK_SAY && in.n < (int)sizeof say_text) memcpy(say_text, in.text, in.n + 1);
@@ -187,6 +189,7 @@ void link_work(void)
 }
 
 bool link_ready(void) { return up && met; }
+bool link_maps(void) { return link_ready() && phone_v >= 2; }
 
 void link_ask(int what)
 {

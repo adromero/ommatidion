@@ -37,6 +37,7 @@
 #include "bus.h"
 #include "gps.h"
 #include "mesh.h"
+#include "maps.h"
 #include "link.h"
 static const char *TAG = "main";
 static QueueHandle_t q; static bool tapping, swallow, btn, btn_long; static int64_t btn_t, woke; static int64_t restart_at, last_use, buzz_at, buzz_until; static uint32_t call_uid;
@@ -95,7 +96,7 @@ static void sync_gps(void)
 {
     gps_info_t g; gps_get(&g); if (g.on != M.gps.on || g.walking != M.gps.walking) ui_dirty();
     M.gps.on = g.on; M.gps.seen = g.seen; M.gps.fix = g.fix; M.gps.walking = g.walking; M.gps.lat = g.lat; M.gps.lon = g.lon; M.gps.alt_m = g.alt_m; M.gps.kmh = g.kmh; M.gps.hdop = g.hdop; M.gps.used = g.used; M.gps.view = g.view; M.gps.on_s = g.on_s; memcpy(M.gps.snr, g.snr, sizeof g.snr);
-    if (g.on || g.walking) { M.gps.walk_m = g.walk_m; M.gps.walk_s = g.walk_s; } gps_look(ui_screen() == S_GPS && display_is_on()); if (ui_screen() == S_GPS) ui_dirty();
+    if (g.on || g.walking) { M.gps.walk_m = g.walk_m; M.gps.walk_s = g.walk_s; } bool map = ui_screen() == S_MAP && display_is_on(); gps_look(map || (ui_screen() == S_GPS && display_is_on())); if (map || ui_screen() == S_GPS) ui_dirty(); maps_tick(map);
 }
 static void sync_slow(void)
 {
@@ -114,7 +115,7 @@ static void sleep_now(void)
 {
     if (!display_is_on()) return;
     display_sleep(); power_hold_active(false); int s = ui_screen(); ui_touch_cancel();
-    if (s != S_TIMER && s != S_WATCH && s != S_MUSIC) ui_home();
+    if (s != S_TIMER && s != S_WATCH && s != S_MUSIC && s != S_MAP) ui_home();
     motion_raise_arm();
 }
 static void end_call(void) { call_uid = 0; buzz_until = 0; if (ui_screen() == S_CALL) ui_home(); }
@@ -140,6 +141,7 @@ void ui_action(int a, int32_t v)
     case UA_SAY: mesh_say(v, ui_say_text()); break;
     case UA_READ: mesh_seen(v); break;
     case UA_ASK: link_ask(v); break;
+    case UA_MAP: maps_key(v); sync_gps(); break;
     case UA_BUZZ: buzz(VIB_CALL); buzz_at = ms() + 1500; buzz_until = ms() + 60000; break;
     case UA_ALARM_STOP: buzz_until = 0; break;
     case UA_CLEAR: if ((e = ns_find_hash((uint32_t)v))) { if (e->uid_valid && (e->n.flags & ANCS_FLAG_NEGATIVE)) ancs_request_action(e->n.uid, 1); ns_remove_entry(e); } sync_notes(); break;
@@ -198,6 +200,7 @@ static void event(const app_event_t *e)
     case EV_MEDIA: sync_media(); ui_dirty(); break;
     case EV_WIFI: sync_net(); break;
     case EV_SD: if (e->a == 2) { buzz(VIB_NOTIF); break; } if (e->a == 1) store_opened(); store_sync(); break;
+    case EV_MAP: if (ui_screen() == S_MAP && display_is_on()) sync_gps(); break;
     case EV_LINK: link_work(); link_sync(); ui_dirty(); break;
     case EV_MESH_ALERT: if (e->a && !M.set.quiet) buzz(VIB_MESH); mesh_sync(); link_radio(); break;
     case EV_OTA: { update_info_t u; update_get(&u); sync_net(); if (u.state == UPD_READY && !restart_at) { restart_at = ms() + 1500; wake(); } last_use = ms(); break; }
@@ -220,11 +223,11 @@ static void app(void *arg)
                 if (!swallow) ui_touch_at((uint64_t)t.ms, t.down, t.x, t.y); d = t.down; if (!d) swallow = false;
             }
             if (ui_screen() == S_MUSIC && M.media.playing) { static media_info_t m; media_get(&m); M.media.pos = media_position_s(&m); }
-            static int scr = -1; if (ui_screen() != scr) { if (ui_screen() == S_TORCH || scr == S_TORCH) display_panel_brightness(ui_screen() == S_TORCH ? 255 : level()); scr = ui_screen(); ble_set_ui_fast(scr == S_MUSIC); }
+            static int scr = -1; if (ui_screen() != scr) { if (ui_screen() == S_TORCH || scr == S_TORCH) display_panel_brightness(ui_screen() == S_TORCH ? 255 : level()); scr = ui_screen(); ble_set_ui_fast(scr == S_MUSIC); if (scr == S_MAP) { if (!M.gps.on) gps_set(true); sync_gps(); } }
             bool pic = ui_tick(now); int dt = (int)(ms() - now); if (dt > draw) draw = dt; if (pic) { display_send(ui_rows, !ui_moving()); if (ui_moving()) { if (!frames++) frames_t = now; } }
             if (!ui_moving() && frames) { if (frames > 4 && now > frames_t) { M.fps = (int)(frames * 1000 / (now - frames_t)); ESP_LOGI(TAG, "swipe: %d pictures a second, slowest drawing %d ms", M.fps, draw); } frames = 0; draw = 0; }
             bool busy = d || ui_moving() || now - last_use < 6000; if (busy != turbo) { power_hold_active(busy); turbo = busy; }
-            int s = ui_screen(); int64_t lim = s == S_TORCH || s == S_TEST ? 180000 : ui_stay_on() ? 60000 : (M.set.saver && M.set.sleep_s > 8 ? 8 : M.set.sleep_s) * 1000;
+            int s = ui_screen(); int64_t lim = s == S_MAP && maps_moving() ? INT32_MAX : s == S_TORCH || s == S_TEST || s == S_MAP ? 180000 : ui_stay_on() ? 60000 : (M.set.saver && M.set.sleep_s > 8 ? 8 : M.set.sleep_s) * 1000;
             if (now - last_use > lim) { sleep_now(); turbo = false; continue; }
             if (update_busy() && ui_screen() == S_UPDATE) last_use = now;
             wait = pic && ui_moving() ? 0 : d || ui_moving() || btn || ui_preparing() ? 1 : 25;
@@ -261,7 +264,7 @@ void app_main(void)
     update_boot(); ble_diag_boot(); ESP_ERROR_CHECK(i2c_bus_init()); ESP_ERROR_CHECK(power_init()); if (wclock_init() != ESP_OK) ESP_LOGE(TAG, "clock chip missing");
     if (M.set.buzz) haptic_level(M.set.buzz);
     ancs_module_init(); ESP_ERROR_CHECK(display_init());
-    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); link_begin(); store_begin();
+    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); maps_begin(); link_begin(); store_begin();
     power_update(); sync_slow(); if (M.set.phone_on) ble_start(); if (M.set.radio) mesh_set(true);
     ESP_LOGI(TAG, "ready, %u KB internal memory free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     xTaskCreatePinnedToCore(app, "app", 10240, NULL, 5, NULL, 1);

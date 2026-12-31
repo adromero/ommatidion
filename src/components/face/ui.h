@@ -1,7 +1,7 @@
 #pragma once
 #include "gfx.h"
-enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_WEATHER,S_HOURS,S_DAYS,S_EVENT,S_CHANS,S_COUNT };
-enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ,UA_ASK };
+enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_WEATHER,S_HOURS,S_DAYS,S_EVENT,S_CHANS,S_MAP,S_COUNT };
+enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ,UA_ASK,UA_MAP };
 enum { N_TEXT,N_MISSED,N_MAIL,N_DATE,N_OTHER };
 enum { P_OFF,P_WAIT,P_JOINING,P_READY };
 typedef struct { uint32_t id; char from[40],text[220],app[24]; uint8_t kind; int8_t hh,mm; bool live,can_clear,can_yes; char yes[20]; } ui_note_t;
@@ -45,12 +45,13 @@ typedef struct {
     struct { bool on,seen,fix,walking; double lat,lon; float alt_m,kmh,hdop,walk_m; int used,view,on_s,walk_s,saved; uint8_t snr[12]; } gps;
     struct { int state,fresh,heard,net,room,chans; ui_chan_t chan[CHANS_MAX]; } radio;
     struct { bool up; struct { int state,error,age_min; } ask[2]; } app;
+    struct { bool ready,north,fix,ahead; int have,left,trouble,zoom; float heading; char road[42]; } map;
     ui_set_t set;
 } ui_model_t;
 extern ui_model_t M;
 extern void ui_action(int act,int32_t arg);
 extern void (*ui_both)(void (*f)(int),int a,int b);
-extern const uint16_t *ui_city;
+extern const uint16_t *ui_city,*ui_map;
 void ui_init(uint16_t *const*pictures,int n,uint16_t *rows_a,uint16_t *rows_b);
 void ui_touch(bool down,int x,int y);
 void ui_touch_at(uint64_t ms,bool down,int x,int y);

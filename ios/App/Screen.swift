@@ -78,8 +78,11 @@ struct Screen: View {
                 radioPanel
                 weatherPanel
                 daysPanel
-                Link("Weather by Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
-                    .font(.footnote).foregroundStyle(Ink.pale.opacity(0.7))
+                Group {
+                    Link("Weather by Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
+                    Link("Maps: OpenFreeMap © OpenMapTiles, data from OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                }
+                .font(.footnote).foregroundStyle(Ink.pale.opacity(0.7))
             }
             .frame(maxWidth: 560)
             .padding()

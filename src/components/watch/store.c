@@ -13,6 +13,7 @@
 #include "card.h"
 #include "gps.h"
 #include "link.h"
+#include "maps.h"
 #include "net.h"
 #include "power.h"
 #include "run.h"
@@ -39,7 +40,7 @@
 #define MOST 65536
 #define INDEX_MOST 8192
 
-enum { DO_SCAN, DO_LOOK, DO_GET, DO_DROP, DO_OPEN, DO_WALK };
+enum { DO_SCAN, DO_LOOK, DO_GET, DO_DROP, DO_OPEN, DO_WALK, DO_MAP };
 enum { E_NONE, E_NO_WIFI, E_NO_ANSWER, E_BAD_COPY, E_NO_CARD, E_FULL, E_CARD };
 typedef struct { int what; char id[17]; } order_t;
 
@@ -56,6 +57,7 @@ static int64_t save_at;
 static char *source;
 static int source_n;
 static const char *open_error;
+static volatile bool map_due;
 
 static void take(void) { xSemaphoreTake(lock, portMAX_DELAY); }
 static void give(void) { xSemaphoreGive(lock); }
@@ -136,6 +138,26 @@ static int write_file(const char *path, const char *b, int n)
         if (e != E_CARD || !again(go)) break;
     }
     return e;
+}
+
+bool store_card(void) { return open_card(); }
+char *store_read(const char *path, int most, int *n, bool *missing) { return read_file(path, most, n, missing); }
+bool store_write(const char *path, const char *b, int n) { return write_file(path, b, n) == E_NONE; }
+
+bool store_has(const char *path)
+{
+    struct stat s;
+    return !stat(path, &s) && s.st_size > 2;
+}
+
+bool store_folder(int z, int x)
+{
+    char p[64];
+    mkdir(STORE_MAPS, 0777);
+    snprintf(p, sizeof p, STORE_MAPS "/%d", z);
+    mkdir(p, 0777);
+    snprintf(p, sizeof p, STORE_MAPS "/%d/%d", z, x);
+    return !mkdir(p, 0777) || errno == EEXIST;
 }
 
 static void write_data(void)
@@ -404,6 +426,13 @@ static void run_store(void *arg)
             continue;
         }
         power_hold_nosleep(true);
+        if (o.what == DO_MAP) {
+            map_due = false;
+            if (maps_work()) store_map();
+            power_hold_nosleep(false);
+            used = esp_timer_get_time();
+            continue;
+        }
         error = E_NONE;
         if (o.what == DO_SCAN) scan();
         if (o.what == DO_LOOK) {
@@ -444,6 +473,13 @@ void store_look(void) { if (state == H_IDLE) ask(DO_LOOK, NULL); }
 void store_get(const char *id) { if (state == H_IDLE) ask(DO_GET, id); }
 void store_drop(const char *id) { ask(DO_DROP, id); }
 void store_open(const char *id) { ask(DO_OPEN, id); }
+
+void store_map(void)
+{
+    if (map_due) return;
+    map_due = true;
+    ask(DO_MAP, NULL);
+}
 
 void store_walk(void) { ask(DO_WALK, NULL); }
 

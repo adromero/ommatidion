@@ -5,7 +5,7 @@
 typedef struct {
     bool on, seen, fix, walking;
     double lat, lon;
-    float alt_m, kmh, hdop, walk_m;
+    float alt_m, kmh, hdop, walk_m, course;
     int used, view, on_s, fix_age_s, first_s, walk_s;
     uint8_t snr[12];
 } gps_info_t;

@@ -111,7 +111,7 @@ final class Watch: NSObject {
         }
         if m.kind == .radio { if let r = Radio(String(decoding: m.load, as: UTF8.self)) { radio = r }; return }
         if m.kind == .posts { posts = RadioPost.read(String(decoding: m.load, as: UTF8.self)); return }
-        lastAsk = switch m.kind { case .askWeather: "weather"; case .askDays: "calendar"; case .fetch: "the internet"; default: "" }
+        lastAsk = switch m.kind { case .askWeather: "weather"; case .askDays: "calendar"; case .fetch: m.load.starts(with: Data("map:".utf8)) ? "a map" : m.load.starts(with: Data("here:".utf8)) ? "your place" : "the internet"; default: "" }
         Task { await awake { if let r = await self.desk.answer(m) { self.send(r) } } }
     }
 }

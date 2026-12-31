@@ -21,6 +21,7 @@ typedef enum {
     EV_MESH_ALERT,
     EV_SD,
     EV_LINK,
+    EV_MAP,
     EV_COUNT,
 } app_ev_type_t;
 

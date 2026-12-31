@@ -33,7 +33,20 @@ final class Place: NSObject, CLLocationManagerDelegate {
     func spot() async -> Spot? {
         guard status == .authorizedAlways || status == .authorizedWhenInUse else { return last }
         if let l = last, l.at.timeIntervalSinceNow > -600 { return l }
-        let found: CLLocation? = await withCheckedContinuation { c in
+        if let found = await find() { await keep(found) }
+        return last
+    }
+
+    func here() async -> CLLocation? {
+        guard status == .authorizedAlways || status == .authorizedWhenInUse else { return nil }
+        if let l = manager.location, l.timestamp.timeIntervalSinceNow > -300 { return l }
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        defer { manager.desiredAccuracy = kCLLocationAccuracyKilometer }
+        return await find()
+    }
+
+    private func find() async -> CLLocation? {
+        await withCheckedContinuation { c in
             waiting.append(c)
             if waiting.count == 1 {
                 manager.requestLocation()
@@ -43,8 +56,6 @@ final class Place: NSObject, CLLocationManagerDelegate {
                 }
             }
         }
-        if let found { await keep(found) }
-        return last
     }
 
     private func keep(_ l: CLLocation) async {

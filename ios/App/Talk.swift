@@ -1,7 +1,7 @@
 import Foundation
 
 enum Talk {
-    static let version = 1
+    static let version = 2
     static let most = 6144
     static let head = 3
 

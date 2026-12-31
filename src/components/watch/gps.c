@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "maps.h"
 #include <math.h>
 #include <string.h>
 #include "axp2101.h"
@@ -82,6 +83,8 @@ static void publish(int64_t now)
         info.alt_m = s->alt_ok ? s->alt_m : NAN;
         info.kmh = s->speed_kmh;
         info.hdop = s->hdop;
+        info.course = s->course_deg;
+        maps_fix(s->lat, s->lon, s->hdop);
         walk_step(now);
     }
     give();

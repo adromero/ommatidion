@@ -12,6 +12,7 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Wi-Fi, with up to 6 saved networks
 - Apps from this repository, kept on the SD card ([write one](docs/apps.md))
 - GPS: position, speed, height, and walks saved to the SD card as GPX files
+- Map: roads, water and your trail, turning as you drive. Seen areas stay on the SD card and work without the phone
 - LoRa: text channels with nearby Meshtastic and MeshCore radios, no phone or Wi-Fi needed
 - With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
@@ -39,9 +40,11 @@ The radio is off until you turn it on. There is one radio chip, so it hears one 
 - Private messages between two people are not supported yet on either network.
 
 ## iPhone app
-The app in `ios` gives the watch weather, your next 7 days of calendar, and downloads over Bluetooth. It also shows the radio's texts and sets up its channels. It needs iOS 26 and watch version 0.5.0, or 0.6.0 for the radio. Pair the watch in iPhone Settings first, then open the app once and allow what you want to use. After that iOS wakes it when the watch asks. Swiping the app away in the app switcher stops that until you open it again.
+The app in `ios` gives the watch weather, your next 7 days of calendar, and downloads over Bluetooth. It also shows the radio's texts and sets up its channels. It needs iOS 26 and watch version 0.5.0, 0.6.0 for the radio, and 0.7.0 with app 0.3.0 for the map. Pair the watch in iPhone Settings first, then open the app once and allow what you want to use. After that iOS wakes it when the watch asks. Swiping the app away in the app switcher stops that until you open it again.
 
 Your location is rounded to about 10 km before it goes to [Open-Meteo](https://open-meteo.com), and Apple turns it into a place name. Calendar entries go only to the watch.
+
+The map screen turns GPS on. The phone downloads the map squares around you from [OpenFreeMap](https://openfreemap.org), so that service can see which area of about 2 km you are in. Your exact position goes only from the phone to the watch. Map data is © OpenMapTiles and [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 Install it with `ios/install.sh` on a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and a developer account. The messages are described in [docs/phone-link.md](docs/phone-link.md).
 

@@ -16,8 +16,11 @@ Each piece is `kind, id, flags` and then data. Flag 1 marks the first piece, fla
 | `08` SAY | phone | channel number, text |
 | `41` HELLO | watch | protocol version, watch version, battery % |
 | `42` ASK WEATHER, `43` ASK DAYS | watch | empty |
-| `44` FETCH | watch | an https address |
+| `44` FETCH | watch | an https address, `map:z/x/y` for a map square (z 11 or 14), or `here:` for the phone's position as `latitude longitude`. The last two need phone version 2. |
 | `45` RADIO | watch | `R` network (0 Meshtastic, 1 MeshCore), on, Meshtastic preset and slot (0 for automatic), MeshCore kHz, bandwidth in 100 Hz, spreading factor, coding rate, name; up to 8 `C` per network: network, name, key in hex; `S` state, heard, broken, kHz in use |
 | `46` POSTS | watch | newest first, `P` id, own, channel, state, hops, Unix time, sender, text |
 
 `src/host/talk.txt` holds sample messages. The app's tests check that it writes them exactly; the watch's tests check that it reads them.
+
+## Map squares
+A square starts with `4f 4d 01`. Records follow, in order of kind: 0 water, 1 river, 2 rail, 3 street, 4 main road, 5 primary road, 6 motorway, 7 name. A name record has a length byte and the text after its kind. Then come the number of lines, and for each line the number of points and the points. Numbers are unsigned LEB128. Points are zigzag differences from the point before, starting at 0,0, with 4096 units to a side. Water lines are closed; holes follow the even-odd rule.

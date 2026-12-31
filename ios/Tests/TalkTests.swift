@@ -19,6 +19,21 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(made, kept)
     }
 
+    func testMap() async throws {
+        for bad in ["", "14/1", "14/1/x", "9/1/1", "14/16384/0", "14/-1/0", "14/1/1/1"] { XCTAssertNil(Atlas.valid(bad), bad) }
+        for (a, b) in [("North Upper Wacker Drive", "N Upper Wacker Dr"), ("North Street", "North St"), ("Broadway", "Broadway"), ("Main Street West", "Main St W"), ("Court Street", "Court St"), ("Avenue of the States", "Avenue of the States")] { XCTAssertEqual(MapTile.brief(a), b) }
+        XCTAssertNil(MapTile.slim(Data([255, 255, 255])))
+        XCTAssertEqual(MapTile.slim(Data()), MapTile.empty)
+        XCTAssertEqual(MapTile.thin([[0, 0], [5, 1], [10, 0], [10, 10]], 3), [[0, 0], [10, 0], [10, 10]])
+        let known = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "town-14", withExtension: "map")))
+        XCTAssertEqual(known.prefix(3), MapTile.empty)
+        let live = try await Atlas.square("14/4203/6089")
+        XCTAssertEqual(live.prefix(3), MapTile.empty)
+        XCTAssertGreaterThan(live.count, known.count / 2)
+        XCTAssertLessThanOrEqual(live.count, MapTile.most)
+        for _ in 0 ..< 20000 { _ = MapTile.slim(Data((0 ..< Int.random(in: 0 ... 60)).map { _ in UInt8.random(in: 0 ... 255) })) }
+    }
+
     func testRadio() throws {
         var r = Radio()
         r.name = "Mara"

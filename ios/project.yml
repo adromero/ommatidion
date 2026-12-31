@@ -8,8 +8,8 @@ configFiles:
   Release: Signing.xcconfig
 settings:
   SWIFT_VERSION: "5.0"
-  MARKETING_VERSION: "0.2.0"
-  CURRENT_PROJECT_VERSION: "2"
+  MARKETING_VERSION: "0.3.0"
+  CURRENT_PROJECT_VERSION: "3"
   CODE_SIGN_STYLE: Automatic
 targets:
   Ommatidion:
@@ -28,8 +28,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSBluetoothAlwaysUsageDescription: Talks to your Ommatidion watch.
-        NSLocationWhenInUseUsageDescription: Finds the weather where you are. Only an area of about 10 km is sent to the weather service.
-        NSLocationAlwaysAndWhenInUseUsageDescription: Keeps the weather on your watch right when you travel without opening the app.
+        NSLocationWhenInUseUsageDescription: Finds the weather and the map where you are. The weather service gets an area of about 10 km, the map service an area of about 2 km.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Keeps the weather and map on your watch right when you travel without opening the app.
         NSCalendarsFullAccessUsageDescription: Shows your next events on your watch. They go to the watch and nowhere else.
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.adromero.ommatidion
@@ -43,6 +43,8 @@ targets:
     sources:
       - Tests
       - path: ../src/host/talk.txt
+        buildPhase: resources
+      - path: ../src/host/town/town-14.map
         buildPhase: resources
     dependencies:
       - target: Ommatidion

@@ -97,7 +97,13 @@ final class Desk {
             case .askWeather: return .init(kind: .weather, load: Data(try await weather().text.utf8))
             case .askDays: return .init(kind: .days, load: Data(Event.text(try days()).utf8))
             case .fetch:
-                guard let s = String(data: m.load, encoding: .utf8), let u = URL(string: s) else { throw Talk.Refusal.notAllowed }
+                guard let s = String(data: m.load, encoding: .utf8) else { throw Talk.Refusal.notAllowed }
+                if s == "here:" {
+                    guard let l = await place.here() else { throw Talk.Refusal.noPlace }
+                    return Talk.body(id: m.id, status: 200, Data(String(format: "%.5f %.5f", l.coordinate.latitude, l.coordinate.longitude).utf8))
+                }
+                if s.hasPrefix("map:") { return Talk.body(id: m.id, status: 200, try await Atlas.square(String(s.dropFirst(4)))) }
+                guard let u = URL(string: s) else { throw Talk.Refusal.notAllowed }
                 let (status, data) = try await Web.get(u)
                 return Talk.body(id: m.id, status: status, data)
             default: return nil
