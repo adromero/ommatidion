@@ -37,6 +37,7 @@
 #include "bus.h"
 #include "gps.h"
 #include "mesh.h"
+#include "link.h"
 static const char *TAG = "main";
 static QueueHandle_t q; static bool tapping, swallow, btn, btn_long; static int64_t btn_t, woke; static int64_t restart_at, last_use, buzz_at, buzz_until; static uint32_t call_uid;
 extern const uint8_t city[] asm("_binary_city_bin_start");
@@ -90,10 +91,9 @@ static void sync_net(void)
     for (int i = 0; i < M.net.n; i++) { ui_ap_t *t = &M.net.ap[i]; strlcpy(t->id, a[i].ssid, sizeof t->id); gfx_plain(t->name, sizeof t->name, a[i].ssid); t->bars = a[i].rssi > -58 ? 4 : a[i].rssi > -68 ? 3 : a[i].rssi > -78 ? 2 : 1; t->lock = a[i].lock; t->saved = a[i].saved; }
     M.upd.state = u.state; M.upd.error = u.error; M.upd.percent = u.percent; M.upd.went_back = u.went_back; strlcpy(M.upd.version, u.version, sizeof M.upd.version); ui_dirty();
 }
-static int64_t gps_used;
 static void sync_gps(void)
 {
-    gps_info_t g; gps_get(&g); if (g.walking || (ui_screen() == S_GPS && display_is_on())) gps_used = ms(); else if (g.on && ms() - gps_used > 900000) { gps_set(false); g.on = false; }
+    gps_info_t g; gps_get(&g); if (g.on != M.gps.on || g.walking != M.gps.walking) ui_dirty();
     M.gps.on = g.on; M.gps.seen = g.seen; M.gps.fix = g.fix; M.gps.walking = g.walking; M.gps.lat = g.lat; M.gps.lon = g.lon; M.gps.alt_m = g.alt_m; M.gps.kmh = g.kmh; M.gps.hdop = g.hdop; M.gps.used = g.used; M.gps.view = g.view; M.gps.on_s = g.on_s; memcpy(M.gps.snr, g.snr, sizeof g.snr);
     if (g.on || g.walking) { M.gps.walk_m = g.walk_m; M.gps.walk_s = g.walk_s; } gps_look(ui_screen() == S_GPS && display_is_on()); if (ui_screen() == S_GPS) ui_dirty();
 }
@@ -102,7 +102,7 @@ static void sync_slow(void)
     struct tm t; wclock_local_tm(&t); bool ok = wclock_time_valid(); int st = motion_ok() ? (int)motion_steps_today() : -1, b = power_percent(); if (b < 0) b = 0;
     if (t.tm_min != M.mm || t.tm_hour != M.hh || t.tm_mday != M.day || ok != M.time_ok || b != M.batt || power_charging() != M.charging || power_vbus() != M.usb || (st != M.steps && ui_screen() == S_STEPS)) ui_dirty();
     M.year = t.tm_year + 1900; M.mon = t.tm_mon + 1; M.day = t.tm_mday; M.wday = t.tm_wday; M.hh = t.tm_hour; M.mm = t.tm_min; M.time_ok = ok; M.batt = b; M.charging = power_charging(); M.usb = power_vbus(); M.steps = st;
-    sync_gps(); M.up_min = (uint32_t)(esp_timer_get_time() / 60000000); M.heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
+    sync_gps(); link_sync(); M.up_min = (uint32_t)(esp_timer_get_time() / 60000000); M.heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
 }
 
 static void wake(void)
@@ -134,11 +134,12 @@ void ui_action(int a, int32_t v)
     case UA_SHOP_GET: store_get(ui_items[v].id); break;
     case UA_SHOP_DROP: store_drop(ui_items[v].id); break;
     case UA_APP_OPEN: store_open(ui_items[v].id); break;
-    case UA_GPS: gps_used = ms(); gps_set(v); sync_gps(); break;
+    case UA_GPS: gps_set(v); sync_gps(); break;
     case UA_WALK: gps_walk(v); sync_gps(); if (!v) { M.gps.saved = 0; store_walk(); gps_set(false); sync_gps(); } break;
     case UA_RADIO: M.set.radio = v; save(); mesh_set(v); break;
     case UA_SAY: mesh_say(ui_say_text()); break;
     case UA_READ: mesh_seen(); break;
+    case UA_ASK: link_ask(v); break;
     case UA_BUZZ: buzz(VIB_CALL); buzz_at = ms() + 1500; buzz_until = ms() + 60000; break;
     case UA_ALARM_STOP: buzz_until = 0; break;
     case UA_CLEAR: if ((e = ns_find_hash((uint32_t)v))) { if (e->uid_valid && (e->n.flags & ANCS_FLAG_NEGATIVE)) ancs_request_action(e->n.uid, 1); ns_remove_entry(e); } sync_notes(); break;
@@ -197,6 +198,7 @@ static void event(const app_event_t *e)
     case EV_MEDIA: sync_media(); ui_dirty(); break;
     case EV_WIFI: sync_net(); break;
     case EV_SD: if (e->a == 2) { buzz(VIB_NOTIF); break; } if (e->a == 1) store_opened(); store_sync(); break;
+    case EV_LINK: link_sync(); ui_dirty(); break;
     case EV_MESH_ALERT: if (e->a && !M.set.quiet) buzz(VIB_MESH); mesh_sync(); break;
     case EV_OTA: { update_info_t u; update_get(&u); sync_net(); if (u.state == UPD_READY && !restart_at) { restart_at = ms() + 1500; wake(); } last_use = ms(); break; }
     case EV_APP: if (e->a == 1 && !btn) { btn = true; btn_long = false; btn_t = ms(); } break;
@@ -241,11 +243,11 @@ static void app(void *arg)
         if (btn) btn_poll();
         if (!display_is_on() && motion_raise_watching() && motion_raise_poll()) wake();
         if (tapping) { int r = display_tap_poll(); if (r) tapping = false; if (r == 1) wake(); }
-        { static int net; int w = display_is_on() ? ui_wants_net() : 0; if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w == 1); net_hold(NET_FOR_SOON, w == 2); } }
+        { static int net; int w = display_is_on() ? ui_wants_net() : 0; if (w == 2 && ui_screen() != S_UPDATE && link_ready()) w = 0; if (w != net) { net = w; net_hold(NET_FOR_SCREEN, w == 1); net_hold(NET_FOR_SOON, w == 2); } }
         if (!kept && ms() > 12000) { kept = true; update_healthy(); }
         if (restart_at && ms() > restart_at) esp_restart();
         now = ms(); if (display_is_on()) { static int64_t c; if (now - c > 1000) { c = now; sync_slow(); } }
-        if (now - slow > (display_is_on() ? 10000 : 60000)) { slow = now; power_update(); motion_tick(); sync_gps(); wclock_resync(); ble_set_battery((uint8_t)power_percent()); }
+        if (now - slow > (display_is_on() ? 10000 : 60000)) { slow = now; power_update(); motion_tick(); sync_gps(); link_sync(); wclock_resync(); ble_set_battery((uint8_t)power_percent()); }
     }
 }
 void app_main(void)
@@ -260,7 +262,7 @@ void app_main(void)
     update_boot(); ble_diag_boot(); ESP_ERROR_CHECK(i2c_bus_init()); ESP_ERROR_CHECK(power_init()); if (wclock_init() != ESP_OK) ESP_LOGE(TAG, "clock chip missing");
     if (M.set.buzz) haptic_level(M.set.buzz);
     ancs_module_init(); ESP_ERROR_CHECK(display_init());
-    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); store_begin();
+    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); link_begin(); store_begin();
     power_update(); sync_slow(); if (M.set.phone_on) ble_start(); if (M.set.radio) mesh_set(true);
     ESP_LOGI(TAG, "ready, %u KB internal memory free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     xTaskCreatePinnedToCore(app, "app", 10240, NULL, 5, NULL, 1);

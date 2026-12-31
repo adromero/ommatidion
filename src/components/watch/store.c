@@ -12,6 +12,7 @@
 #include "app_events.h"
 #include "card.h"
 #include "gps.h"
+#include "link.h"
 #include "net.h"
 #include "power.h"
 #include "run.h"
@@ -194,12 +195,17 @@ static void scan(void)
     ESP_LOGI(TAG, "card %s, %d apps", have_card ? "ok" : "missing", n);
 }
 
+static void moved(int p) { percent = p; if (state == H_GETTING) tell(); }
+
 static int bring(const char *name, char *b, int most, int *n)
 {
     char url[160];
     int64_t size;
     int status;
     snprintf(url, sizeof url, "%s%s", APPS_BASE, name);
+    if (link_fetch(url, b, most, n, moved) == LINK_OK) { b[*n] = 0; return E_NONE; }
+    net_hold(NET_FOR_STORE, true);
+    if (!net_wait_up(20000)) return E_NO_WIFI;
     esp_http_client_handle_t c = web_open(url, &size, &status);
     if (!c) return E_NO_ANSWER;
     *n = 0;
@@ -253,7 +259,6 @@ static void take_line(char *line)
 
 static int look(void)
 {
-    if (!net_wait_up(20000)) return E_NO_WIFI;
     char *b = heap_caps_malloc(INDEX_MOST + 1, MALLOC_CAP_SPIRAM), *save = NULL;
     int n, e = b ? bring("index.txt", b, INDEX_MOST, &n) : E_NO_ANSWER;
     if (!e) for (char *l = strtok_r(b, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) take_line(l);
@@ -273,7 +278,6 @@ static int get(const char *id)
     give();
     if (!size) return E_NO_ANSWER;
     if (!open_card()) return E_NO_CARD;
-    if (!net_wait_up(20000)) return E_NO_WIFI;
     char *b = heap_caps_malloc(MOST + 1, MALLOC_CAP_SPIRAM);
     if (!b) return E_NO_ANSWER;
     snprintf(name, sizeof name, "%s.lua", id);
@@ -404,7 +408,6 @@ static void run_store(void *arg)
         if (o.what == DO_SCAN) scan();
         if (o.what == DO_LOOK) {
             state = H_LOOKING;
-            net_hold(NET_FOR_STORE, true);
             tell();
             scan();
             tell();
@@ -413,7 +416,6 @@ static void run_store(void *arg)
         if (o.what == DO_GET) {
             percent = 0;
             state = H_GETTING;
-            net_hold(NET_FOR_STORE, true);
             tell();
             error = get(o.id);
         }

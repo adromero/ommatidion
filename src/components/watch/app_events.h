@@ -20,6 +20,7 @@ typedef enum {
     EV_CALL,
     EV_MESH_ALERT,
     EV_SD,
+    EV_LINK,
     EV_COUNT,
 } app_ev_type_t;
 

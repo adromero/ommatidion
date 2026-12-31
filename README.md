@@ -13,9 +13,10 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Apps from this repository, kept on the SD card ([write one](docs/apps.md))
 - GPS: position, speed, height, and walks saved to the SD card as GPX files
 - LoRa: public text messages with nearby [Meshtastic](https://meshtastic.org) radios, no phone or Wi-Fi needed
+- With the iPhone app: weather, calendar, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
 
-Not there yet: weather, sound, an iPhone companion, an Android companion.
+Not there yet: sound, maps, an Android companion.
 
 ## Install
 **With [Launcher](https://github.com/bmorcelli/Launcher):** copy `ommatidion.bin` from the latest release to an SD card and install it from there. Launcher makes one slot, and wireless updates need two, so install new versions through Launcher too.
@@ -30,6 +31,13 @@ The watch downloads from this repository's latest release over HTTPS and checks 
 
 ## Radio
 The radio is off until you turn it on. It uses Meshtastic's default public channel, LongFast, on the US frequency 906.875 MHz. Use it only where that band is allowed. Anyone nearby can read what you send. The watch sends its texts and a generated name, never its position. It does not pass on other people's messages, and private Meshtastic messages are not supported.
+
+## iPhone app
+The app in `ios` gives the watch weather, your next 7 days of calendar, and downloads over Bluetooth. It needs iOS 26 and watch version 0.5.0. Pair the watch in iPhone Settings first, then open the app once and allow what you want to use. After that iOS wakes it when the watch asks. Swiping the app away in the app switcher stops that until you open it again.
+
+Your location is rounded to about 10 km before it goes to [Open-Meteo](https://open-meteo.com), and Apple turns it into a place name. Calendar entries go only to the watch.
+
+Install it with `ios/install.sh` on a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and a developer account. The messages are described in [docs/phone-link.md](docs/phone-link.md).
 
 ## Build
 See [docs/building.md](docs/building.md). Board details are in [docs/hardware-notes.md](docs/hardware-notes.md).

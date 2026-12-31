@@ -40,8 +40,9 @@ void      ble_set_ui_fast(bool on);
 bool      ble_hid_mode(void);
 uint8_t   ble_get_battery(void);
 
-void      ble_mc_set_enabled(bool on);
-bool      ble_mc_link_fast(void);
+void      ble_link_fast(bool on, int who);
+bool      ble_link_send(const uint8_t *buf, size_t len);
+int       ble_link_room(void);
 
 void      ble_internal_set_state(ble_state_t st);
 void      ble_internal_ancs_ready(uint16_t conn);

@@ -1,0 +1,18 @@
+# Phone link
+
+Service `6f6d6d61-0001-4b1e-9d5c-2f7a31c08e54`. The phone writes (with response) to `-0002-`, the watch notifies on `-0003-`. Both need a paired, encrypted link.
+
+Each piece is `kind, id, flags` and then data. Flag 1 marks the first piece, flag 2 the last. A message has up to 6144 bytes, `BODY` up to 65536. Text is UTF-8, one record per line, fields split by tabs.
+
+| Kind | From | Content |
+|---|---|---|
+| `01` HI | phone | protocol version. The watch asks for nothing before this. |
+| `02` WEATHER | phone | `N` HHMM, place, temperature, feels like, WMO code, wind, humidity, `F` or `C`; up to 12 `H` hour, temperature, code, rain %; up to 6 `D` weekday (0 is Sunday), high, low, code, rain % |
+| `03` DAYS | phone | up to 24 `E` month, day, weekday, start and end in minutes (-1 for all day), title, place |
+| `04` BODY | phone | same id as the request; status (2 bytes) and size (4 bytes), little endian, then the data |
+| `05` NO | phone | the kind that failed, then 1 not allowed, 2 no internet, 3 too big, 4 no location |
+| `41` HELLO | watch | protocol version, watch version, battery % |
+| `42` ASK WEATHER, `43` ASK DAYS | watch | empty |
+| `44` FETCH | watch | an https address |
+
+`src/host/talk.txt` holds sample messages. The app's tests check that it writes them exactly; the watch's tests check that it reads them.

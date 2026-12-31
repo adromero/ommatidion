@@ -1,7 +1,7 @@
 #pragma once
 #include "gfx.h"
-enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_COUNT };
-enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ };
+enum { S_FACE,S_NOTES,S_NOTE,S_APPS,S_CONTROL,S_MUSIC,S_TIMER,S_TIMEUP,S_WATCH,S_STEPS,S_TORCH,S_CALC,S_SETTINGS,S_DISPLAY,S_ALERTS,S_PHONE,S_POWER,S_ABOUT,S_TEST,S_CALL,S_PASSKEY,S_WIFI,S_KEYS,S_NET,S_UPDATE,S_SHOP,S_ITEM,S_APP,S_GPS,S_RADIO,S_POST,S_PEERS,S_SAY,S_WRITE,S_TELL,S_WEATHER,S_HOURS,S_DAYS,S_EVENT,S_COUNT };
+enum { UA_SETTINGS,UA_BUZZ,UA_TICK,UA_CLEAR,UA_CLEAR_ALL,UA_YES,UA_NO,UA_MEDIA,UA_VOLUME,UA_PAIR,UA_FORGET,UA_SLEEP,UA_RESTART,UA_OFF,UA_ALARM_STOP,UA_NET_SCAN,UA_NET_JOIN,UA_NET_FORGET,UA_UPDATE_CHECK,UA_UPDATE_GO,UA_SHOP_LOOK,UA_SHOP_GET,UA_SHOP_DROP,UA_APP_OPEN,UA_GPS,UA_WALK,UA_RADIO,UA_SAY,UA_READ,UA_ASK };
 enum { N_TEXT,N_MISSED,N_MAIL,N_DATE,N_OTHER };
 enum { P_OFF,P_WAIT,P_JOINING,P_READY };
 typedef struct { uint32_t id; char from[40],text[220],app[24]; uint8_t kind; int8_t hh,mm; bool live,can_clear,can_yes; char yes[20]; } ui_note_t;
@@ -19,6 +19,17 @@ enum { PS_WAITING,PS_SENT,PS_HEARD,PS_ALONE };
 typedef struct { uint32_t id; char from[40],text[204]; int8_t hh,mm; uint8_t state,hops; bool mine,direct; } ui_post_t;
 typedef struct { char name[40]; uint8_t hops; int ago_min; float far_m; } ui_peer_t;
 extern ui_post_t ui_posts[POSTS_MAX]; extern ui_peer_t ui_peers[PEERS_MAX]; extern int ui_post_n,ui_peer_n;
+enum { L_WEATHER,L_DAYS };
+enum { L_IDLE,L_ASKING };
+enum { L_FINE,L_NOT_ALLOWED,L_NO_NET,L_TOO_BIG,L_NO_PLACE,L_BAD,L_LATE };
+#define HOURS_MAX 12
+#define DAYS_MAX 6
+#define EVENTS_MAX 24
+typedef struct { uint8_t hh; int16_t temp; uint8_t code,rain; } ui_hour_t;
+typedef struct { uint8_t wday; int16_t high,low; uint8_t code,rain; } ui_day_t;
+typedef struct { int8_t hh,mm; char place[32]; int16_t temp,feels; uint8_t code,damp; int16_t wind; bool metric; int hours,days; ui_hour_t hour[HOURS_MAX]; ui_day_t day[DAYS_MAX]; } ui_weather_t;
+typedef struct { uint8_t mon,day,wday; int16_t from,to; char what[64],where[64]; } ui_event_t;
+extern ui_weather_t ui_weather; extern ui_event_t ui_events[EVENTS_MAX]; extern int ui_event_n;
 #define APS_MAX 16
 #define NOTES_MAX 20
 typedef struct {
@@ -31,6 +42,7 @@ typedef struct {
     struct { int state,error,percent; bool card; } shop;
     struct { bool on,seen,fix,walking; double lat,lon; float alt_m,kmh,hdop,walk_m; int used,view,on_s,walk_s,saved; uint8_t snr[12]; } gps;
     struct { int state,fresh,heard; } radio;
+    struct { bool up; struct { int state,error,age_min; } ask[2]; } app;
     ui_set_t set;
 } ui_model_t;
 extern ui_model_t M;

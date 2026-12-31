@@ -1,0 +1,51 @@
+name: Ommatidion
+options:
+  bundleIdPrefix: com.adromero
+  deploymentTarget:
+    iOS: "26.0"
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  SWIFT_VERSION: "5.0"
+  MARKETING_VERSION: "0.1.0"
+  CURRENT_PROJECT_VERSION: "1"
+  CODE_SIGN_STYLE: Automatic
+targets:
+  Ommatidion:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ommatidion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [bluetooth-central]
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSBluetoothAlwaysUsageDescription: Talks to your Ommatidion watch.
+        NSLocationWhenInUseUsageDescription: Finds the weather where you are. Only an area of about 10 km is sent to the weather service.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Keeps the weather on your watch right when you travel without opening the app.
+        NSCalendarsFullAccessUsageDescription: Shows your next events on your watch. They go to the watch and nowhere else.
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.adromero.ommatidion
+      TARGETED_DEVICE_FAMILY: "1"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme:
+      testTargets: [OmmatidionTests]
+  OmmatidionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - path: ../src/host/talk.txt
+        buildPhase: resources
+    dependencies:
+      - target: Ommatidion
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: com.adromero.ommatidion.tests

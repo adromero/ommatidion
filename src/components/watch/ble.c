@@ -23,7 +23,7 @@
 #include "ble_hid.h"
 #include "power.h"
 #include "esp_timer.h"
-#include "mc_port.h"
+#include "link.h"
 
 static const char *TAG = "ble";
 
@@ -66,7 +66,7 @@ static bool s_eco_pending;
 static bool s_hid;
 static bool s_ancs_up;
 
-static struct ble_npl_callout s_co_adv, s_co_eco, s_co_rssi, s_co_enc, s_co_sec, s_co_readv, s_co_mc;
+static struct ble_npl_callout s_co_adv, s_co_eco, s_co_rssi, s_co_enc, s_co_sec, s_co_readv, s_co_link;
 static int64_t s_conn_t0_us;
 static bool    s_cut_noenc;
 #define SEC_DELAY_MS   500
@@ -74,7 +74,7 @@ static bool    s_cut_noenc;
 #define ADV_RETRY_MS   1000
 
 #define ENC_WATCHDOG_MS 8000
-static struct ble_npl_event s_ev_batt, s_ev_forget, s_ev_pair, s_ev_mc, s_ev_coex;
+static struct ble_npl_event s_ev_batt, s_ev_forget, s_ev_pair, s_ev_coex;
 static volatile bool s_wifi_coex;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
@@ -92,26 +92,22 @@ static int batt_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt
     return BLE_ATT_ERR_UNLIKELY;
 }
 
-static const ble_uuid128_t s_nus_svc = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
-                                                       0x93, 0xf3, 0xa3, 0xb5, 0x01, 0x00, 0x40, 0x6e);
-static const ble_uuid128_t s_nus_rx = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
-                                                      0x93, 0xf3, 0xa3, 0xb5, 0x02, 0x00, 0x40, 0x6e);
-static const ble_uuid128_t s_nus_tx = BLE_UUID128_INIT(0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
-                                                      0x93, 0xf3, 0xa3, 0xb5, 0x03, 0x00, 0x40, 0x6e);
-static uint16_t s_nus_tx_handle;
-static volatile bool s_nus_sub;
-static volatile bool s_mc_on;
+static const ble_uuid128_t s_link_svc = BLE_UUID128_INIT(0x54, 0x8e, 0xc0, 0x31, 0x7a, 0x2f, 0x5c, 0x9d, 0x1e, 0x4b, 0x01, 0x00, 0x61, 0x6d, 0x6d, 0x6f);
+static const ble_uuid128_t s_link_rx = BLE_UUID128_INIT(0x54, 0x8e, 0xc0, 0x31, 0x7a, 0x2f, 0x5c, 0x9d, 0x1e, 0x4b, 0x02, 0x00, 0x61, 0x6d, 0x6d, 0x6f);
+static const ble_uuid128_t s_link_tx = BLE_UUID128_INIT(0x54, 0x8e, 0xc0, 0x31, 0x7a, 0x2f, 0x5c, 0x9d, 0x1e, 0x4b, 0x03, 0x00, 0x61, 0x6d, 0x6d, 0x6f);
+static uint16_t s_link_tx_handle;
+static volatile bool s_link_sub;
 
-#define MC_ITVL_REQ     12
-#define MC_ITVL_MAX     24
-#define MC_RETRY_MS     2000
-#define MC_MBUF_RESERVE 6
-static bool s_mc_fast;
-static volatile bool s_ui_fast;
+#define LINK_ITVL_REQ     12
+#define LINK_ITVL_MAX     24
+#define LINK_RETRY_MS     2000
+#define LINK_MBUF_RESERVE 6
+static bool s_link_fast;
+static volatile uint8_t s_fast_for;
 static struct ble_npl_event s_ev_uifast;
-static void mc_set_fast(bool on);
+static void link_set_fast(bool on);
 
-#define GATT_DB_VERSION 2
+#define GATT_DB_VERSION 3
 
 static void gatt_db_check(void)
 {
@@ -134,35 +130,30 @@ static bool link_authenticated(uint16_t conn)
     return ble_gap_conn_find(conn, &d) == 0 && d.sec_state.encrypted && d.sec_state.authenticated;
 }
 
-static int nus_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+static int link_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) return 0;
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
     if (conn != s_conn || !link_authenticated(conn)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
-    uint8_t buf[MC_FRAME_MAX];
+    uint8_t buf[256];
     uint16_t n = OS_MBUF_PKTLEN(ctxt->om);
     if (n == 0 || n > sizeof buf) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof buf, &n) != 0) return BLE_ATT_ERR_UNLIKELY;
-    if (!s_mc_on || !mc_ble_rx(buf, n)) {
-        ble_diag("MeshCore app: frame refused");
-        return BLE_ATT_ERR_INSUFFICIENT_RES;
-    }
+    link_piece(buf, n);
     return 0;
 }
 
-bool ble_mc_notify(const uint8_t *buf, size_t len)
+int ble_link_room(void) { return s_conn == BLE_HS_CONN_HANDLE_NONE ? 0 : ble_att_mtu(s_conn) - 3; }
+
+bool ble_link_send(const uint8_t *buf, size_t len)
 {
     uint16_t conn = s_conn;
-    if (!s_running || s_stopping || conn == BLE_HS_CONN_HANDLE_NONE || !s_nus_sub) return false;
-    if (len + 3 > ble_att_mtu(conn)) {
-        ESP_LOGW(TAG, "MeshCore frame of %u bytes > MTU %u", (unsigned)len, ble_att_mtu(conn));
-        return true;
-    }
-
-    if (os_msys_num_free() < MC_MBUF_RESERVE) return false;
+    if (!s_running || s_stopping || conn == BLE_HS_CONN_HANDLE_NONE || !s_link_sub) return false;
+    if (len + 3 > ble_att_mtu(conn)) return false;
+    if (os_msys_num_free() < LINK_MBUF_RESERVE) return false;
     struct os_mbuf *om = ble_hs_mbuf_from_flat(buf, len);
     if (!om) return false;
-    return ble_gatts_notify_custom(conn, s_nus_tx_handle, om) == 0;
+    return ble_gatts_notify_custom(conn, s_link_tx_handle, om) == 0;
 }
 
 static const struct ble_gatt_svc_def s_svcs[] = {
@@ -181,20 +172,20 @@ static const struct ble_gatt_svc_def s_svcs[] = {
     },
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
-        .uuid = &s_nus_svc.u,
+        .uuid = &s_link_svc.u,
         .characteristics = (struct ble_gatt_chr_def[]) {
             {
-                .uuid = &s_nus_rx.u,
-                .access_cb = nus_access,
+                .uuid = &s_link_rx.u,
+                .access_cb = link_access,
                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP |
                          BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN,
             },
             {
-                .uuid = &s_nus_tx.u,
-                .access_cb = nus_access,
+                .uuid = &s_link_tx.u,
+                .access_cb = link_access,
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY |
                          BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN,
-                .val_handle = &s_nus_tx_handle,
+                .val_handle = &s_link_tx_handle,
             },
             { 0 },
         },
@@ -247,11 +238,6 @@ static void adv_set_data(void)
     f.uuids16_is_complete = 1;
     f.appearance = s_hid ? HID_APPEARANCE : BLE_APPEARANCE;
     f.appearance_is_present = 1;
-    if (s_mc_on && !s_hid) {
-        f.uuids128 = &s_nus_svc;
-        f.num_uuids128 = 1;
-        f.uuids128_is_complete = 0;
-    }
     int rc = ble_gap_adv_set_fields(&f);
     if (rc) ESP_LOGE(TAG, "adv_set_fields rc=%d", rc);
 
@@ -358,47 +344,20 @@ static void adv_start(bool fast, uint32_t fast_ms)
     ble_diag("adv. %s", fast ? "fast" : "slow");
 }
 
-static void adv_start_connected(void)
-{
-    if (!s_mc_on || s_hid || s_stopping || s_conn == BLE_HS_CONN_HANDLE_NONE) return;
-    if (ble_gap_adv_active()) return;
-    struct ble_gap_adv_params p = { 0 };
-    p.conn_mode = BLE_GAP_CONN_MODE_UND;
-    p.disc_mode = BLE_GAP_DISC_MODE_GEN;
-    p.itvl_min = p.itvl_max = ADV_SLOW_ITVL;
-    int rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
-    if (rc) ble_diag("adv. while connected rc=%d", rc);
-}
-
-static void ev_mc_cb(struct ble_npl_event *ev)
-{
-    if (!s_nus_sub) mc_set_fast(s_ui_fast);
-    if (ble_gap_adv_active()) ble_gap_adv_stop();
-    adv_set_data();
-    if (s_conn == BLE_HS_CONN_HANDLE_NONE) adv_start(s_fast_adv, ADV_FAST_MS);
-    else adv_start_connected();
-}
-
 static void ev_uifast_cb(struct ble_npl_event *ev)
 {
     if (s_conn == BLE_HS_CONN_HANDLE_NONE) return;
-    mc_set_fast(s_nus_sub || s_ui_fast);
+    link_set_fast(s_fast_for != 0);
 }
 
-void ble_set_ui_fast(bool on)
+void ble_link_fast(bool on, int who)
 {
-    if (s_ui_fast == on) return;
-    s_ui_fast = on;
+    uint8_t bit = 1 << who, was = on ? __atomic_fetch_or(&s_fast_for, bit, __ATOMIC_SEQ_CST) : __atomic_fetch_and(&s_fast_for, (uint8_t)~bit, __ATOMIC_SEQ_CST);
+    if (!was == !s_fast_for) return;
     if (s_running && !s_stopping) ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_uifast);
 }
 
-void ble_mc_set_enabled(bool on)
-{
-    if (s_mc_on == on) return;
-    s_mc_on = on;
-    if (!on && s_nus_sub) { s_nus_sub = false; mc_ble_link(false); }
-    if (s_running && !s_stopping) ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_mc);
-}
+void ble_set_ui_fast(bool on) { ble_link_fast(on, 0); }
 
 static void co_adv_cb(struct ble_npl_event *ev)
 {
@@ -414,21 +373,21 @@ static uint32_t eco_backoff_ms(void)
     return ms < ECO_RETRY_MAX ? ms : ECO_RETRY_MAX;
 }
 
-static void mc_request_fast(void)
+static void link_request_fast(void)
 {
     struct ble_gap_upd_params up = {
-        .itvl_min = MC_ITVL_REQ, .itvl_max = MC_ITVL_REQ, .latency = 0,
+        .itvl_min = LINK_ITVL_REQ, .itvl_max = LINK_ITVL_REQ, .latency = 0,
         .supervision_timeout = 400, .min_ce_len = 0, .max_ce_len = 0,
     };
     int rc = ble_gap_update_params(s_conn, &up);
-    if (rc) ESP_LOGW(TAG, "MeshCore app: fast parameters rc=%d (trying again)", rc);
+    if (rc) ESP_LOGW(TAG, "fast link: fast parameters rc=%d (trying again)", rc);
 }
 
-static void mc_set_fast(bool on)
+static void link_set_fast(bool on)
 {
     if (on && s_conn == BLE_HS_CONN_HANDLE_NONE) return;
-    if (on == s_mc_fast) return;
-    s_mc_fast = on;
+    if (on == s_link_fast) return;
+    s_link_fast = on;
     power_hold_nosleep(on);
     power_hold_cpu_floor(on);
 
@@ -436,32 +395,30 @@ static void mc_set_fast(bool on)
     int prc = ble_gap_set_prefered_le_phy(s_conn, phy, phy, BLE_GAP_LE_PHY_CODED_ANY);
     if (on) {
         int drc = ble_gap_set_data_len(s_conn, 251, 2120);
-        ESP_LOGI(TAG, "MeshCore app: PHY 2M rc=%d, DLE 251 rc=%d", prc, drc);
+        ESP_LOGI(TAG, "fast link: PHY 2M rc=%d, DLE 251 rc=%d", prc, drc);
         ble_npl_callout_stop(&s_co_eco);
-        mc_request_fast();
-        ble_npl_callout_reset(&s_co_mc, ble_npl_time_ms_to_ticks32(MC_RETRY_MS));
-        ble_diag("MeshCore app: fast link");
+        link_request_fast();
+        ble_npl_callout_reset(&s_co_link, ble_npl_time_ms_to_ticks32(LINK_RETRY_MS));
+        ble_diag("fast link");
     } else {
-        ble_npl_callout_stop(&s_co_mc);
+        ble_npl_callout_stop(&s_co_link);
         if (s_conn == BLE_HS_CONN_HANDLE_NONE) return;
         s_eco_tries = 0;
         ble_npl_callout_reset(&s_co_eco, ble_npl_time_ms_to_ticks32(ECO_RETRY_MS));
     }
 }
 
-bool ble_mc_link_fast(void) { return s_mc_fast; }
-
-static void co_mc_cb(struct ble_npl_event *ev)
+static void co_link_cb(struct ble_npl_event *ev)
 {
-    if (!s_mc_fast || s_conn == BLE_HS_CONN_HANDLE_NONE) return;
-    if (s_itvl <= MC_ITVL_MAX) return;
-    if (!s_eco_pending) mc_request_fast();
-    ble_npl_callout_reset(&s_co_mc, ble_npl_time_ms_to_ticks32(MC_RETRY_MS));
+    if (!s_link_fast || s_conn == BLE_HS_CONN_HANDLE_NONE) return;
+    if (s_itvl <= LINK_ITVL_MAX) return;
+    if (!s_eco_pending) link_request_fast();
+    ble_npl_callout_reset(&s_co_link, ble_npl_time_ms_to_ticks32(LINK_RETRY_MS));
 }
 
 static void co_eco_cb(struct ble_npl_event *ev)
 {
-    if (s_mc_fast) return;
+    if (s_link_fast) return;
     if (s_conn == BLE_HS_CONN_HANDLE_NONE || s_eco_pending) return;
     if (s_itvl >= ECO_ITVL_MIN && s_lat >= ECO_LATENCY) return;
     if (!ancs_idle()) {
@@ -526,7 +483,7 @@ void ble_internal_ancs_ready(uint16_t conn)
     set_state(BLE_ST_READY);
     s_eco_tries = 0;
     ble_npl_callout_reset(&s_co_eco, ble_npl_time_ms_to_ticks32(ECO_DELAY_MS));
-    if (s_ui_fast) mc_set_fast(true);
+    if (s_fast_for) link_set_fast(true);
 }
 
 static void ev_batt_cb(struct ble_npl_event *ev)
@@ -675,12 +632,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_DISCONNECT:
         if (s_conn != BLE_HS_CONN_HANDLE_NONE && event->disconnect.conn.conn_handle != s_conn) {
-            if (s_mc_on) adv_start_connected();
             return 0;
         }
-        if (s_nus_sub) { s_nus_sub = false; mc_ble_link(false); }
+        if (s_link_sub) { s_link_sub = false; link_up(false); }
         s_conn = BLE_HS_CONN_HANDLE_NONE;
-        mc_set_fast(false);
+        link_set_fast(false);
         ESP_LOGI(TAG, "disconnected, reason=0x%x", event->disconnect.reason);
         ble_diag("disc 0x%x", event->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
@@ -731,7 +687,6 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             set_state(BLE_ST_SECURED);
             gatt_db_check();
             ancs_on_encrypted(event->enc_change.conn_handle);
-            adv_start_connected();
         } else {
             int st = event->enc_change.status;
             ESP_LOGW(TAG, "encryption failed status=%d", st);
@@ -776,15 +731,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return BLE_GAP_REPEAT_PAIRING_RETRY;
 
     case BLE_GAP_EVENT_SUBSCRIBE:
-        if (event->subscribe.attr_handle == s_nus_tx_handle) {
-            bool up = event->subscribe.cur_notify && s_mc_on &&
+        if (event->subscribe.attr_handle == s_link_tx_handle) {
+            bool up = event->subscribe.cur_notify &&
                       event->subscribe.conn_handle == s_conn &&
                       link_authenticated(event->subscribe.conn_handle);
-            ble_diag("MeshCore app %s", up ? "subscribed" : "gone");
-            if (up != s_nus_sub) {
-                s_nus_sub = up;
-                mc_ble_link(up);
-                mc_set_fast(up || s_ui_fast);
+            if (up != s_link_sub) {
+                s_link_sub = up;
+                link_up(up);
             }
         }
         return 0;
@@ -798,8 +751,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         bool was_eco = s_itvl >= ECO_ITVL_MIN && s_lat >= ECO_LATENCY;
         s_eco_pending = false;
         refresh_conn_params(event->conn_update.conn_handle);
-        if (s_mc_fast && s_itvl > MC_ITVL_MAX)
-            ble_npl_callout_reset(&s_co_mc, ble_npl_time_ms_to_ticks32(MC_RETRY_MS));
+        if (s_link_fast && s_itvl > LINK_ITVL_MAX)
+            ble_npl_callout_reset(&s_co_link, ble_npl_time_ms_to_ticks32(LINK_RETRY_MS));
         bool is_eco = s_itvl >= ECO_ITVL_MIN && s_lat >= ECO_LATENCY;
         if (is_eco && !was_eco) {
             ble_diag("eco %u ms lat %u (try %d)", (unsigned)(s_itvl * 5 / 4), s_lat, s_eco_tries);
@@ -829,7 +782,6 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_ADV_COMPLETE:
         ble_diag("adv. end r=%d", event->adv_complete.reason);
         if (s_conn == BLE_HS_CONN_HANDLE_NONE) adv_start(s_fast_adv, ADV_FAST_MS);
-        else adv_start_connected();
         return 0;
 
     default:
@@ -935,11 +887,10 @@ esp_err_t ble_start(void)
     ble_npl_callout_init(&s_co_enc, q, co_enc_cb, NULL);
     ble_npl_callout_init(&s_co_sec, q, co_sec_cb, NULL);
     ble_npl_callout_init(&s_co_readv, q, co_readv_cb, NULL);
-    ble_npl_callout_init(&s_co_mc, q, co_mc_cb, NULL);
+    ble_npl_callout_init(&s_co_link, q, co_link_cb, NULL);
     ble_npl_event_init(&s_ev_batt, ev_batt_cb, NULL);
     ble_npl_event_init(&s_ev_forget, ev_forget_cb, NULL);
     ble_npl_event_init(&s_ev_pair, ev_pair_cb, NULL);
-    ble_npl_event_init(&s_ev_mc, ev_mc_cb, NULL);
     ble_npl_event_init(&s_ev_uifast, ev_uifast_cb, NULL);
     ble_npl_event_init(&s_ev_coex, ev_coex_cb, NULL);
     s_ancs_up = !s_hid;
@@ -964,12 +915,11 @@ void ble_stop(void)
         ble_npl_callout_deinit(&s_co_enc);
         ble_npl_callout_deinit(&s_co_sec);
         ble_npl_callout_deinit(&s_co_readv);
-        ble_npl_callout_deinit(&s_co_mc);
+        ble_npl_callout_deinit(&s_co_link);
 
         ble_npl_event_deinit(&s_ev_batt);
         ble_npl_event_deinit(&s_ev_forget);
         ble_npl_event_deinit(&s_ev_pair);
-        ble_npl_event_deinit(&s_ev_mc);
         ble_npl_event_deinit(&s_ev_uifast);
         ble_npl_event_deinit(&s_ev_coex);
         if (s_ancs_up) ancs_host_deinit();
@@ -986,9 +936,9 @@ void ble_stop(void)
     s_running = false;
     s_stopping = false;
     s_conn = BLE_HS_CONN_HANDLE_NONE;
-    if (s_nus_sub) { s_nus_sub = false; mc_ble_link(false); }
-    if (s_mc_fast) {
-        s_mc_fast = false;
+    if (s_link_sub) { s_link_sub = false; link_up(false); }
+    if (s_link_fast) {
+        s_link_fast = false;
         power_hold_nosleep(false);
         power_hold_cpu_floor(false);
     }

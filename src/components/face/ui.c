@@ -12,7 +12,7 @@ static uint32_t note_id; static float scroll[S_COUNT]; static float wheel,wheel_
 typedef struct { int16_t x,y,w,h; int act; int32_t arg; } zone_t;
 typedef struct { uint16_t*fb; int s,n; uint32_t g,use; zone_t z[40]; } slot_t;
 static slot_t sl[6],*cs=sl,*ts; static __thread slot_t *rs; static int nsl; static uint32_t gen=1,uses; static zone_t press; static bool pressed,repaint; static uint64_t quiet_t;
-enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH,Z_POST,Z_PICK,Z_WNEXT };
+enum { Z_GO=100,Z_BACK,Z_NOTE,Z_WHEEL,Z_SLIDE_LIGHT,Z_SLIDE_BUZZ,Z_SLIDE_VOL,Z_TOGGLE,Z_SLEEPSEC,Z_TIMER_SET,Z_TIMER_RUN,Z_TIMER_STOP,Z_TIMER_AGAIN,Z_SW_RUN,Z_SW_LAP,Z_SW_RESET,Z_KEY,Z_CALL,Z_ALLCLEAR,Z_FORGET,Z_NET,Z_KSET,Z_KEYIN,Z_KDEL,Z_KJOIN,Z_RUN,Z_ITEM,Z_APPKEY,Z_APPTOUCH,Z_POST,Z_PICK,Z_WNEXT,Z_EVENT };
 enum { T_QUIET,T_SAVER,T_PHONE,T_RAISE,T_GLASS,T_H24,T_TOUCH };
 static void zone(int x,int y,int w,int h,int act,int32_t arg){ if(rs&&rs->n<40) rs->z[rs->n++]=(zone_t){x,y,w,h,act,arg}; }
 static int64_t t_end=-1; static int32_t t_left=0,t_len=600000; static bool t_run;
@@ -42,7 +42,7 @@ static int wrap(int x,int y,int h,int lh,const char*s,int maxw,int skip,int maxl
     while(*s){ int k=0,lastsp=-1; while(s[k]&&k<46){ ln[k]=s[k]; ln[k+1]=0; if(s[k]==' ')lastsp=k; if(gfx_text_w(ln,h)>maxw)break; k++; }
         int cut=s[k]&&s[k]!=' '?(lastsp>0?lastsp:k):k; if(cut<1)cut=1; ln[cut]=0; if(n>=skip&&n<skip+maxl)gfx_text(x,y+(n-skip)*lh,h,ln,AL,c); n++; s+=cut; while(*s==' ')s++; }
     return n; }
-static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"RADIO",S_RADIO,C_R},{"GPS",S_GPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"GET APPS",S_SHOP,C_B},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
+static const struct { const char*n; int s; rgb_t c; } APP[]={{"MESSAGES",S_NOTES,C_B},{"MUSIC",S_MUSIC,C_B},{"TIMER",S_TIMER,C_A},{"WEATHER",S_WEATHER,C_B},{"CALENDAR",S_DAYS,C_A},{"STOPWATCH",S_WATCH,C_A},{"STEPS",S_STEPS,C_G},{"RADIO",S_RADIO,C_R},{"GPS",S_GPS,C_G},{"CALCULATOR",S_CALC,C_G},{"TORCH",S_TORCH,C_A},{"GET APPS",S_SHOP,C_B},{"SETTINGS",S_SETTINGS,C_G},{"SCREEN TEST",S_TEST,C_R}};
 #define NBASE ((int)(sizeof APP/sizeof*APP))
 #define NTAIL 3
 #ifdef ESP_PLATFORM
@@ -58,6 +58,14 @@ ui_post_t ui_posts[POSTS_MAX]; int ui_post_n,ui_peer_n;
 EXT_RAM_BSS_ATTR
 #endif
 ui_peer_t ui_peers[PEERS_MAX];
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
+ui_weather_t ui_weather; int ui_event_n;
+#ifdef ESP_PLATFORM
+EXT_RAM_BSS_ATTR
+#endif
+ui_event_t ui_events[EVENTS_MAX];
  static const rgb_t RC[]={C_BG,C_P,C_G,C_B,C_R,C_A,C_D,C_DK};
 typedef struct { const char*n; int s,arg; rgb_t c; } entry_t;
 static int nhere(void){ int n=0; for(int i=0;i<ui_item_count;i++)n+=ui_items[i].here; return n; }
@@ -68,6 +76,7 @@ static void s_face(void){
     if(ui_city)gfx_image(ui_city); else gfx_clear();
     if(M.time_ok){ mid(86,92,clk(M.hh,M.mm),C_P); mid(206,24,fm("%s %d   %d%%",WD[M.wday%7],M.day,M.batt),M.batt<=15?C_R:C_P); }
     else { mid(110,44,"SET TIME",C_P); mid(206,24,"PAIR YOUR PHONE",C_A); }
+    if(M.gps.on)mid(48,20,M.gps.walking?"WALK":"GPS ON",C_G);
     if(M.notes)mid(440,22,fm("%d WAITING",M.notes),C_A); else if(M.radio.fresh){ mid(440,22,fm("%d BY RADIO",M.radio.fresh),C_R); zone(60,420,290,82,Z_GO,S_RADIO); return; } else if(M.phone!=P_READY)mid(440,20,"NO PHONE",C_HINT);
     zone(60,420,290,82,Z_GO,S_NOTES); }
 static void s_notes(void){
@@ -83,6 +92,14 @@ static void s_note(void){
     if(n->live&&n->can_yes&&n->yes[0]){ two(gfx_text_w(n->yes,25)<180?n->yes:"OK",UA_YES,(int32_t)n->id,C_A,"CLEAR",UA_CLEAR,(int32_t)n->id,C_G); } else two("LATER",Z_BACK,0,C_G,"CLEAR",UA_CLEAR,(int32_t)n->id,C_G); }
 static rgb_t mix(rgb_t a,rgb_t b,float f){ int t=(int)(f*256),o=0; if(t<0)t=0; if(t>256)t=256; for(int k=0;k<24;k+=8){ int p=a>>k&255,q=b>>k&255; o|=(p+((q-p)*t>>8))<<k; } return (rgb_t)o; }
 #define STEP 72.f
+static const char *sky(int c){ return c==0?"CLEAR":c==1?"FAIR":c==2?"CLOUDS":c==3?"OVERCAST":c<=48?"FOG":c<=57?"DRIZZLE":c<=67?"RAIN":c<=77?"SNOW":c<=82?"SHOWERS":c<=86?"SNOW":"STORM"; }
+static rgb_t skyc(int c){ return c<=1?C_A:c<=48?C_P:c>=95?C_R:C_B; }
+static bool today(const ui_event_t*e){ return e->day==M.day&&e->mon==M.mon; }
+static bool past(const ui_event_t*e){ return e->mon==M.mon?e->day<M.day:(M.mon-e->mon+12)%12==1; }
+static bool over(const ui_event_t*e){ return past(e)||(today(e)&&e->from>=0&&(e->to>e->from?e->to:e->from+1)<=M.hh*60+M.mm); }
+static int next_event(void){ for(int i=0;i<ui_event_n;i++)if(ui_events[i].from>=0&&!over(&ui_events[i]))return i; return -1; }
+static const char *when(const ui_event_t*e){ const char*t=e->from<0?"ALL DAY":clk(e->from/60,e->from%60); return today(e)?t:e->from<0?WD[e->wday%7]:fm("%s %s",WD[e->wday%7],t); }
+static const char *next_text(void){ int i=next_event(); return i<0?"NOTHING NEXT":fm("NEXT %s",when(&ui_events[i])); }
 static void s_apps(void){ int nap=napp();
     gfx_clear(); gfx_ghost(); int sel=(int)lroundf(wheel); if(sel<0)sel=0; if(sel>=NAPP)sel=NAPP-1;
     float f=wheel-floorf(wheel); int lo=(int)floorf(wheel),hi=lo+1; lo=lo<0?0:lo>=NAPP?NAPP-1:lo; hi=hi<0?0:hi>=NAPP?NAPP-1:hi; f=f*f*(3-2*f);
@@ -92,7 +109,7 @@ static void s_apps(void){ int nap=napp();
         if(y+30>162&&y<304){ gfx_clip(162,304); gfx_text(x,y,30,app_at(i).n,AL,C_INK); if(y<162){ gfx_clip(0,162); gfx_text(x,y,30,app_at(i).n,AL,c); } if(y+30>304){ gfx_clip(304,SH); gfx_text(x,y,30,app_at(i).n,AL,c); } gfx_clip(0,SH); } else gfx_text(x,y,30,app_at(i).n,AL,c);
         if(i!=sel)zone(0,cy-29,SW,58,Z_WHEEL,i); }
     if(fabsf(sel-wheel)<.2f){ const char*sub="";
-    switch(app_at(sel).s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; case S_SHOP:sub="FROM GITHUB";break; case S_RADIO:sub=M.radio.fresh?fm("%d NEW",M.radio.fresh):M.radio.state==RS_ON?"LISTENING":"OFF";break; case S_GPS:sub=M.gps.walking?"RECORDING":!M.gps.on?"OFF":M.gps.fix?"FOUND":"LOOKING";break; default:sub="OPEN"; }
+    switch(app_at(sel).s){ case S_NOTES:sub=M.notes?fm("%d WAITING",M.notes):"NONE WAITING";break; case S_MUSIC:sub=M.media.playing?"PLAYING":M.media.on?"PAUSED":"NO PLAYER";break; case S_TIMER:sub=t_run?ms(t_now(),false):"READY";break; case S_WATCH:sub=w_now()?ms(w_now(),false):"READY";break; case S_STEPS:sub=M.steps<0?"NO SENSOR":fm("%d TODAY",M.steps);break; case S_TEST:sub="CORNERS, SIZE";break; case S_SHOP:sub="FROM GITHUB";break; case S_RADIO:sub=M.radio.fresh?fm("%d NEW",M.radio.fresh):M.radio.state==RS_ON?"LISTENING":"OFF";break; case S_GPS:sub=M.gps.walking?"RECORDING":!M.gps.on?"OFF":M.gps.fix?"FOUND":"LOOKING";break; case S_WEATHER:sub=M.app.ask[L_WEATHER].age_min>=0?fm("%d  %s",ui_weather.temp,sky(ui_weather.code)):"FROM YOUR PHONE";break; case S_DAYS:sub=M.app.ask[L_DAYS].age_min>=0?next_text():"FROM YOUR PHONE";break; default:sub="OPEN"; }
     gfx_text(54,254,24,sub,AL,C_INK); } entry_t e=app_at(sel); if(e.s==S_APP)zone(0,162,SW,142,Z_RUN,e.arg); else zone(0,162,SW,142,Z_GO,e.s); }
 static void tile(int n,const char*t,bool on,rgb_t c,int act,int32_t arg){ int x=n%2?207:0,y=66+n/2*86; if(on)gfx_rect(x,y,203,82,c); else gfx_line(x+(n%2?0:30),y+81,x+(n%2?173:203),y+81,2.6f,c); gfx_text(n%2?232:44,y+28,26,t,AL,on?C_INK:c); zone(x,y,203,84,act,arg); }
 static void s_control(void){ gfx_clear(); gfx_ghost();
@@ -125,7 +142,7 @@ static void s_settings(void){ lst("SETTINGS",0,C_G); static const struct{const c
 static const char *oo(bool b){ return b?"ON":"OFF"; }
 static void s_display(void){ static const char*W[]={"OFF","1 TAP","2 TAPS"}; lst("DISPLAY",0,C_A); gfx_text(40,96,22,"LIGHT",AL,C_G); slide(130,M.set.light,C_A,Z_SLIDE_LIGHT); row(164,54,"SLEEP AFTER",fm("%d S",M.set.sleep_s),C_G,false,Z_SLEEPSEC,0); row(218,54,"TOUCH WAKE",W[M.set.touch%3],C_G,false,Z_TOGGLE,T_TOUCH); row(272,54,"RAISE TO WAKE",oo(M.set.raise),C_G,false,Z_TOGGLE,T_RAISE); row(326,54,"24 HOUR",oo(M.set.h24),C_G,false,Z_TOGGLE,T_H24); row(380,54,"OLD GLASS",oo(M.set.glass),C_A,false,Z_TOGGLE,T_GLASS); }
 static void s_alerts(void){ lst("ALERTS",0,C_G); gfx_text(40,110,22,"BUZZ",AL,C_G); slide(148,M.set.buzz,C_A,Z_SLIDE_BUZZ); row(216,72,"QUIET",oo(M.set.quiet),C_B,false,Z_TOGGLE,T_QUIET); wrap(40,316,22,42,"QUIET HOLDS TEXTS. CALLS STILL BUZZ.",334,0,3,C_HINT); }
-static void s_phone(void){ static const char*P[]={"OFF","WAITING","JOINING","JOINED"}; lst("PHONE",P[M.phone&3],C_B); row(98,72,"LINK",oo(M.set.phone_on),C_B,false,Z_TOGGLE,T_PHONE); row(170,72,"FORGET PHONE",">",C_R,false,Z_FORGET,0); wrap(40,262,22,42,M.phone==P_READY?"TEXTS AND CALLS WILL SHOW HERE.":M.phone==P_JOINING?"IPHONE: TAP I BY " OS_NAME ", THEN SHARE NOTIFICATIONS.":"ON IPHONE: OPEN BLUETOOTH, CHOOSE " OS_NAME ".",334,0,3,C_P); one("PAIR",UA_PAIR,0,C_B); }
+static void s_phone(void){ static const char*P[]={"OFF","WAITING","JOINING","JOINED"}; lst("PHONE",P[M.phone&3],C_B); row(98,72,"LINK",oo(M.set.phone_on),C_B,false,Z_TOGGLE,T_PHONE); row(170,72,"FORGET PHONE",">",C_R,false,Z_FORGET,0); wrap(40,262,22,42,M.phone==P_READY?M.app.up?"THE PHONE APP IS JOINED TOO.":"FOR WEATHER AND CALENDAR, OPEN THE PHONE APP.":M.phone==P_JOINING?"IPHONE: TAP I BY " OS_NAME ", THEN SHARE NOTIFICATIONS.":"ON IPHONE: OPEN BLUETOOTH, CHOOSE " OS_NAME ".",334,0,3,C_P); one("PAIR",UA_PAIR,0,C_B); }
 static void s_power(void){ lst("POWER",fm("%d%%",M.batt),C_G); row(100,78,"SLEEP",0,C_G,false,UA_SLEEP,0); row(178,78,"RESTART",0,C_A,false,UA_RESTART,0); row(256,78,"POWER OFF",0,C_R,false,UA_OFF,0); mid(380,22,M.charging?"CHARGING":M.usb?"PLUGGED IN":"ON BATTERY",C_P); }
 static void s_about(void){ gfx_clear(); gfx_ghost(); mid(52,34,OS_NAME,C_P); gfx_line(60,112,350,112,2.6f,C_G); const char*L[][2]={{"VERSION",M.version},{"UP TIME",fm("%d H %d M",(int)(M.up_min/60),(int)(M.up_min%60))},{"FREE MEMORY",fm("%d KB",(int)M.heap_kb)},{"SPEED",M.fps?fm("%d FPS",M.fps):"-"}}; for(int i=0;i<4;i++)row(132+i*62,62,L[i][0],L[i][1],C_G,false,0,0); mid(410,20,"WITH THANKS TO",C_HINT); mid(440,20,"ARMSEB, LILYGO",C_HINT); }
 static int tx=-1,ty; static void s_test(void){ gfx_rect(0,0,SW,SH,0); static const struct{int in,r;rgb_t c;}Q[]={{0,84,C_R},{7,77,C_G},{4,96,C_B},{12,100,C_A}};
@@ -217,7 +234,27 @@ static void s_peers(void){ gfx_clear(); gfx_ghost(); int o=(int)scroll[S_PEERS],
 static const char*const QUICK[]={"Hello out there","Anyone out there?","Can you hear me?","On my way","Yes","Thank you"};
 static void s_say(void){ lst("SEND",0,C_R); row(88,54,"TYPE IT",">",C_A,false,Z_GO,S_WRITE); for(int i=0;i<6;i++)row(142+i*54,54,QUICK[i],0,C_P,false,Z_PICK,i); }
 static void s_tell(void){ lst("TO EVERYONE",0,C_R); wrap(40,102,24,40,k_buf,334,0,5,C_P); mid(316,20,"PUBLIC: ANYONE NEAR",C_A); mid(346,20,"CAN READ IT",C_A); two("BACK",Z_BACK,0,C_G,"SEND",UA_SAY,0,C_R); }
-static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app,s_gps,s_radio,s_post,s_peers,s_say,s_write,s_tell};
+static const char*const LE[]={"","PHONE SAYS NO","NO INTERNET","TOO BIG","NO LOCATION","NO ANSWER","NO ANSWER"};
+static bool from_phone(int i,const char*t,rgb_t c){ int e=M.app.ask[i].error; bool busy=M.app.ask[i].state==L_ASKING; if(M.app.ask[i].age_min>=0)return true; head(t,0,c);
+    if(!M.app.up){ mid(130,28,M.phone==P_READY?"NO PHONE APP":"NO PHONE",C_R); wrap(44,196,22,40,"THIS COMES FROM THE " OS_NAME " APP. OPEN IT ON YOUR PHONE ONCE.",330,0,4,C_P); return false; }
+    mid(150,28,busy?"ASKING":e?LE[e<7?e:6]:"READY",e?C_R:C_P); if(e==L_NOT_ALLOWED||e==L_NO_PLACE)wrap(44,216,22,40,"ALLOW IT IN THE PHONE APP, THEN ASK AGAIN.",330,0,3,C_P); one("ASK AGAIN",UA_ASK,i,c); return false; }
+static const char *asked(int i,const char*ok){ int e=M.app.ask[i].error; return M.app.ask[i].state==L_ASKING?"ASKING":e?LE[e<7?e:6]:ok; }
+static void s_weather(void){ gfx_clear(); gfx_ghost(); if(!from_phone(L_WEATHER,"WEATHER",C_B))return; const ui_weather_t*w=&ui_weather;
+    const char*r=clk(w->hh,w->mm); gfx_text_fit(48,42,24,w->place[0]?w->place:"WEATHER",AL,C_B,310-gfx_text_w(r,22)); gfx_text(366,43,22,r,AR,C_P); gfx_line(30,80,380,80,2.4f,C_B);
+    gfx_text(44,100,64,fm("%d",w->temp),AL,C_P); int x=60+gfx_text_w(fm("%d",w->temp),64); gfx_text_fit(x<176?176:x,100,26,sky(w->code),AL,skyc(w->code),366-(x<176?176:x)); gfx_text_fit(x<176?176:x,142,22,fm("FEELS %d",w->feels),AL,C_G,366-(x<176?176:x));
+    int k=-1; for(int i=0;i<w->hours;i++)if(w->hour[i].rain>=40){ k=i; break; } const char*st=asked(L_WEATHER,k<0?fm("WIND %d %s",w->wind,w->metric?"KM/H":"MPH"):fm("%s %d%% AT %s",(w->hour[k].code>=71&&w->hour[k].code<=77)||w->hour[k].code==85||w->hour[k].code==86?"SNOW":"RAIN",w->hour[k].rain,clk(w->hour[k].hh,0))); mid(190,22,st,k<0?C_G:C_A);
+    for(int i=0;i<3&&i<w->days;i++){ const ui_day_t*d=&w->day[i]; int y=234+i*46; gfx_text(44,y,24,WD[d->wday%7],AL,C_G); gfx_text_fit(116,y,22,sky(d->code),AL,skyc(d->code),140); gfx_text(310,y,24,fm("%d",d->high),AR,C_P); gfx_text(366,y,24,fm("%d",d->low),AR,C_HINT); }
+    two("HOURS",Z_GO,S_HOURS,C_G,"REFRESH",UA_ASK,L_WEATHER,C_B); }
+static void s_hours(void){ gfx_clear(); gfx_ghost(); const ui_weather_t*w=&ui_weather; int o=(int)scroll[S_HOURS],first=o/62; if(!w->hours)mid(210,26,"NOTHING YET",C_P);
+    for(int i=first;i<w->hours&&i<first+7;i++){ int y=92+i*62-o; const ui_hour_t*h=&w->hour[i]; if(y<70||y>410)continue; gfx_text(44,y+17,24,clk(h->hh,0),AL,C_G); gfx_text_fit(136,y+18,22,h->rain>=20?fm("%s %d%%",h->code>=95?"STORM":(h->code>=71&&h->code<=77)||h->code>=85?"SNOW":"RAIN",h->rain):sky(h->code),AL,skyc(h->code),168); gfx_text(362,y+17,24,fm("%d",h->temp),AR,C_P); }
+    gfx_rect(0,0,SW,84,C_BG); head("HOURS",w->metric?"C":"F",C_B); }
+static int event_i;
+static void s_days(void){ gfx_clear(); gfx_ghost(); if(!from_phone(L_DAYS,"CALENDAR",C_A))return; int o=(int)scroll[S_DAYS],first=o/62,nx=next_event(); if(!ui_event_n){ mid(180,28,"NOTHING PLANNED",C_P); mid(236,22,"FOR 7 DAYS",C_G); }
+    for(int i=first;i<ui_event_n&&i<first+5;i++){ int y=92+i*62-o; const ui_event_t*e=&ui_events[i]; if(y>=70&&y<=336)row(y,62,e->what[0]?e->what:"BUSY",when(e),over(e)?C_HINT:today(e)?C_A:C_B,i==nx,Z_EVENT,i); }
+    gfx_rect(0,0,SW,84,C_BG); head("CALENDAR",M.app.ask[L_DAYS].state==L_ASKING?"ASKING":M.app.ask[L_DAYS].error?"FAILED":fm("%s %d",WD[M.wday%7],M.day),C_A); gfx_rect(0,384,SW,118,C_BG); one("REFRESH",UA_ASK,L_DAYS,C_A); }
+static void s_event(void){ gfx_clear(); gfx_ghost(); if(event_i>=ui_event_n){ mid(236,28,"GONE",C_P); return; } const ui_event_t*e=&ui_events[event_i]; rgb_t c=today(e)?C_A:C_B; head(today(e)?"TODAY":fm("%s %d",WD[e->wday%7],e->day),0,c);
+    if(e->from<0)mid(108,34,"ALL DAY",c); else mid(108,34,e->to>e->from?fm("%s - %s",clk(e->from/60,e->from%60),clk(e->to/60%24,e->to%60)):clk(e->from/60,e->from%60),c); int n=wrap(44,172,26,42,e->what[0]?e->what:"BUSY",326,0,3,C_P); if(n>3)n=3; wrap(44,184+n*42,22,36,e->where,326,0,n>2?1:2,C_G); one("BACK",Z_BACK,0,C_G); }
+static void (*const DRAW[S_COUNT])(void)={s_face,s_notes,s_note,s_apps,s_control,s_music,s_timer,s_timeup,s_watch,s_steps,s_torch,s_calc,s_settings,s_display,s_alerts,s_phone,s_power,s_about,s_test,s_call,s_passkey,s_wifi,s_keys,s_net,s_update,s_shop,s_item,s_app,s_gps,s_radio,s_post,s_peers,s_say,s_write,s_tell,s_weather,s_hours,s_days,s_event};
 #define ROWS 16
 static uint16_t *work[2]; static slot_t *pb; static int ps;
 static void serial(void(*f)(int),int a,int b){ f(a); f(b); }
@@ -226,7 +263,7 @@ static void strip(uint16_t*d,int s,int y,int n,slot_t*z){ rs=z; gfx_strip(d,y,n,
 static void part(slot_t*b,int s,int y){ int n=SH-y<ROWS?SH-y:ROWS; if(!y)b->n=0; uint16_t*w=work[y/ROWS&1]; strip(w,s,y,n,y?0:b); memcpy(b->fb+y*SW,w,(size_t)n*SW*2); }
 static void pair(int y){ if(y<SH)part(pb,ps,y); }
 static void render(slot_t*b,int s){ if(b==ah)ah=0; float k=scroll[s]; part(b,s,0); int y=k==scroll[s]?ROWS:0; pb=b; ps=s; for(;y<SH;y+=2*ROWS)ui_both(pair,y,y+ROWS); b->s=s; b->g=gen; b->use=++uses; if(b==cs)direct=stale=false; }
-static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||s==S_APP||s==S_GPS||s==S_POST||(s==S_APPS&&(t_run||w_run)); }
+static bool live(int s){ return s==S_NOTE||s==S_MUSIC||s==S_TIMER||s==S_TIMEUP||s==S_WATCH||s==S_STEPS||s==S_ABOUT||s==S_TEST||s==S_CALL||s==S_PASSKEY||s==S_APP||s==S_GPS||s==S_POST||s==S_WEATHER||s==S_DAYS||(s==S_APPS&&(t_run||w_run)); }
 static slot_t *ready(int s){ if(!live(s))for(int i=0;i<nsl;i++)if(&sl[i]!=cs&&sl[i].s==s&&sl[i].g==gen)return &sl[i]; return 0; }
 static slot_t *draw_ahead(int s){ slot_t*b=ready(s); if(b){ b->use=++uses; return b; }
     for(int i=0;i<nsl;i++){ slot_t*q=&sl[i]; if(q==cs||q==ts)continue; if(!b||(q->g!=gen&&b->g==gen)||((q->g!=gen)==(b->g!=gen)&&q->use<b->use))b=q; }
@@ -242,7 +279,7 @@ int ui_wants_net(void){ return cur==S_WIFI||cur==S_KEYS||cur==S_NET?1:cur==S_UPD
 bool ui_stay_on(void){ return cur==S_TORCH||cur==S_CALL||cur==S_TIMEUP||cur==S_PASSKEY||cur==S_TEST||cur==S_KEYS||cur==S_WRITE||(cur==S_UPDATE&&M.upd.state==U_LOADING)||((cur==S_SHOP||cur==S_ITEM)&&M.shop.state==H_GETTING); }
 static bool urgent(int s){ return s==S_CALL||s==S_TIMEUP||s==S_PASSKEY; }
 static void finish(void){ if(tgt<0)return; if(settle==1){ if(ts)cs=ts; if(tgt==S_FACE)sp=0; else if(tgt_back){ if(sp)sp--; } else if(!urgent(cur)&&cur!=S_CONTROL){ if(sp<8)stack[sp++]=cur; } cur=tgt; } ts=0; tgt=-1; off=0; repaint=true; if(cs->s!=cur||cs->g!=gen)dirty=true; }
-static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP||s==S_RADIO||s==S_POST||s==S_PEERS)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_WRITE){ k_buf[0]=0; k_set=-1; gen++; } if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); }
+static void enter(int s){ if((s==S_NOTES||s==S_NOTE||s==S_WIFI||s==S_SHOP||s==S_RADIO||s==S_POST||s==S_PEERS||s==S_HOURS||s==S_DAYS)&&scroll[s]!=0){ scroll[s]=0; gen++; } if(s==S_TEST)tx=-1; if(s==S_WRITE){ k_buf[0]=0; k_set=-1; gen++; } if(s==S_SHOP)ui_action(UA_SHOP_LOOK,0); if(s==S_WEATHER||s==S_DAYS){ int i=s==S_DAYS,a=M.app.ask[i].age_min; if(a<0||a>=(i?2:20))ui_action(UA_ASK,i); } }
 static float off0; static int held;
 static void begin(int s,int dx,int dy,bool back){ off0=0; held=0; if(tgt>=0){settle=1;finish();} if(!back)enter(s); if(stale||direct)render(cs,cur); dirx=dx;diry=dy;tgt_back=back;off=0;settle=0; ts=draw_ahead(s); tgt=s; }
 static int back_to(void){ return sp?stack[sp-1]:S_FACE; }
@@ -284,6 +321,7 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     case Z_APPTOUCH: if(r_state==R_ON)app_do(J_TOUCH,hx,hy,0); break;
     case UA_SHOP_DROP: ui_action(UA_SHOP_DROP,z.arg); go_back(); break;
     case Z_POST: post_id=(uint32_t)z.arg; go_slide(S_POST); break;
+    case Z_EVENT: event_i=z.arg; go_slide(S_EVENT); break;
     case Z_PICK: strcpy(k_buf,QUICK[z.arg]); go_slide(S_TELL); break;
     case Z_WNEXT: { const char*c=k_buf; while(*c==' ')c++; if(*c)go_slide(S_TELL); break; }
     case UA_SAY: if(M.radio.state==RS_ON)ui_action(UA_SAY,0); while(sp>1&&stack[sp-1]!=S_RADIO)sp--; go_back(); break;
@@ -300,7 +338,7 @@ static void act(zone_t z){ bool*t[]={&M.set.quiet,&M.set.saver,&M.set.phone_on,&
     default: ui_action(z.act,z.arg); } }
 static bool dn; static uint64_t tn; static int ox,oy,lx,ly,axis; static uint64_t t0,tl; static float s0; static int slider,grab,low,light0; static bool caught; static uint64_t scrolled;
 static void do_slide(int x){ int p=(x-44)*100/322; p=p<0?0:p>100?100:p; if(slider==Z_SLIDE_LIGHT)M.set.light=p<4?4:p; else if(slider==Z_SLIDE_BUZZ)M.set.buzz=p; else { float v=(x-170)/170.f; M.media.vol=v<0?0:v>1?1:v; } dirty=true; gen++; }
-static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_RADIO&&ui_post_n>4&&M.radio.state==RS_ON?(ui_post_n-4)*62.f:s==S_PEERS&&ui_peer_n>4?(ui_peer_n-4)*62.f:s==S_NOTE||s==S_POST?2000.f:0; }
+static bool prep; static float maxscroll(int s){ return s==S_NOTES&&M.notes>4?(M.notes-4)*62.f:s==S_WIFI&&M.net.n>4?(M.net.n-4)*62.f:s==S_SHOP&&ui_item_count>4?(ui_item_count-4)*62.f:s==S_RADIO&&ui_post_n>4&&M.radio.state==RS_ON?(ui_post_n-4)*62.f:s==S_PEERS&&ui_peer_n>4?(ui_peer_n-4)*62.f:s==S_HOURS&&ui_weather.hours>5?(ui_weather.hours-5)*62.f:s==S_DAYS&&ui_event_n>4&&M.app.ask[L_DAYS].age_min>=0?(ui_event_n-4)*62.f:s==S_NOTE||s==S_POST?2000.f:0; }
 static bool tray_ok(void){ if(cur!=S_APPS&&maxscroll(cur)<=0)return oy<96; return oy<76&&!caught&&s0<=.01f&&(!scrolled||(int64_t)(t0-scrolled)>900); }
 static zone_t *hit(int x,int y){ for(int i=cs->n-1;i>=0;i--){ zone_t*z=&cs->z[i]; if(x>=z->x&&x<z->x+z->w&&y>=z->y&&y<z->y+z->h)return z; } return 0; }
 static void unpress(void){ if(pressed){ pressed=false; repaint=true; } }
