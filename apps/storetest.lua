@@ -4,7 +4,7 @@
 -- api: 1
 -- color: green
 -- kind: tools
--- author: adromero
+-- author: someone-else
 
 local n = tonumber(recall("n", "0")) or 0
 
