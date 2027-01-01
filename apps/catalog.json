@@ -3,13 +3,13 @@
   "id": "bench",
   "name": "Bench",
   "about": "Ohms law, resistor bands, dBm, antennas and subnets.",
-  "version": 1,
+  "version": 2,
   "api": 1,
   "color": "blue",
   "kind": "tools",
   "author": "adromero",
-  "size": 8666,
-  "sha256": "d3e6ad30beaae33903e9ec31a62bad716f869090c8936ee02003868f501f29e5"
+  "size": 8784,
+  "sha256": "1989238e214a921ac28d053a23c8225f276e0fe41332c8142f8d74429252d124"
  },
  {
   "id": "budget",
@@ -51,13 +51,13 @@
   "id": "fuel",
   "name": "Fuel log",
   "about": "Log each fill-up to see real MPG and cost per mile.",
-  "version": 1,
+  "version": 2,
   "api": 1,
   "color": "blue",
   "kind": "travel",
   "author": "adromero",
-  "size": 5427,
-  "sha256": "897d4efd5665f9232f15931e40454a4768102449abfd5147c56e4e6ffc975d7b"
+  "size": 5475,
+  "sha256": "1d34053a6723479a902d64a437a0559dfbdb2f547e93611648d1e9072751942c"
  },
  {
   "id": "grapher",

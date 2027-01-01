@@ -1,6 +1,6 @@
 -- name: Bench
 -- about: Ohms law, resistor bands, dBm, antennas and subnets.
--- version: 1
+-- version: 2
 -- api: 1
 -- color: blue
 -- kind: tools
@@ -31,12 +31,14 @@ do
 end
 
 local function short(v)
+  if v >= 1e7 then return (string.format("%.1e", v):upper()) end
   local s = string.format(v >= 1000 and "%.0f" or v >= 100 and "%.1f" or v >= 1 and "%.2f" or "%.4f", v)
   if s:find(".", 1, true) then s = s:gsub("0+$", "") s = s:gsub("%.$", "") end
   return s
 end
 
 local function ohms(v)
+  if v >= 1e9 then return short(v / 1e9) .. " G" end
   if v >= 1e6 then return short(v / 1e6) .. " MEG" end
   if v >= 1000 then return short(v / 1000) .. " K" end
   return short(v) .. " OHM"

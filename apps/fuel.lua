@@ -1,6 +1,6 @@
 -- name: Fuel log
 -- about: Log each fill-up to see real MPG and cost per mile.
--- version: 1
+-- version: 2
 -- api: 1
 -- color: blue
 -- kind: travel
@@ -40,7 +40,7 @@ local function trips()
   return out
 end
 
-local function mpg(t) return t[1] * 1000 / t[2] end
+local function mpg(t) return math.min(9999.9, t[1] * 1000 / t[2]) end
 
 local function show(i, v)
   if i == 1 then return tostring(v) end
@@ -63,9 +63,9 @@ local function draw_main()
     text(40, 170, 22, "LAST TANK", "green", "left")
     text(370, 170, 22, string.format("%.1f MPG", mpg(t[#t])), "white", "right")
     text(40, 202, 22, "A MILE", "green", "left")
-    text(370, 202, 22, string.format("%.1f CENTS", cents / math.max(1, miles)), "white", "right")
+    text(370, 202, 22, string.format("%.1f CENTS", math.min(9999.9, cents / math.max(1, miles))), "white", "right")
     text(40, 234, 22, "A GALLON", "green", "left")
-    text(370, 234, 22, string.format("$%.3f", fills[#fills][3] * 10 / math.max(1, fills[#fills][2])), "white", "right")
+    text(370, 234, 22, string.format("$%.3f", math.min(9999, fills[#fills][3] * 10 / math.max(1, fills[#fills][2]))), "white", "right")
     local first, high = math.max(1, #t - 9), 1
     for i = first, #t do high = math.max(high, mpg(t[i])) end
     for i = first, #t do
@@ -91,7 +91,7 @@ local function draw_type()
       text(370, 60 + i * 46, 24, show(i, now[i]), "white", "right")
     end
     key(50, 262, 310, 62, full and "TANK IS FULL" or "NOT FILLED UP", 20, full and "green" or "amber")
-    text(205, 338, 20, full and "TAP IF YOU ADDED ONLY SOME" or "COUNTS AT THE NEXT FULL TANK", "white")
+    text(205, 338, 20, full and "TAP IF YOU ADDED ONLY SOME" or "COUNTS AT NEXT FULL TANK", "white")
     key(60, 384, 142, 64, "BACK", 12, "blue")
     key(208, 384, 142, 64, "SAVE", 13, "green")
     return

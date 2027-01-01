@@ -1,3 +1,8 @@
+#include <stdlib.h>
+static unsigned dice_at=5;
+static int even_rand(void){ dice_at=dice_at*1103515245u+12345u; return (int)(dice_at>>16&0x7fff); }
+#define rand even_rand
+#define srand(n) (dice_at=(unsigned)(n))
 #define main sim_main
 #include "sim.c"
 #undef main
@@ -10,11 +15,11 @@ static void seen(int x,int y,int w,int h,const char*s){ hook(x,y,w,h,s); int n=(
 static void look(void){ nq=0; shown_n=0; shown[0]=0; chk=true; ui_dirty(); run(1); chk=false; const run_list_t*l=run_list(); if(!l||run_error()[0]||ui_screen()!=S_APP)return;
   for(int i=0;i<l->ops;i++){ if(l->op[i].op!=OP_TEXT&&l->op[i].op!=OP_KEY)continue; const char*t=l->text+l->op[i].text; char q[80]; snprintf(q,80,"\n%s\n",t); if(!*t||strstr(shown,q)||strstr(told,q))continue; printf("%s: SHORTENED \"%s\"\n",nm,t); bad++; if(strlen(told)+strlen(q)<sizeof told)strcat(told,q); } }
 static void hostile(const char*name,const char*code,const char*want){ nm=name; ui_items[0]=(ui_item_t){.id="x",.name="TEST",.about="X",.here=true,.version=1,.color=2}; start(code,(int)strlen(code),""); for(int i=0;i<4;i++){ tap(205,200); run(20); } int64_t t=us(); look(); if(!strstr(run_error(),want)){ printf("%s: said '%s', expected '%s'\n",name,run_error(),want); bad++; } if(us()-t>3000000){ printf("%s: slow\n",name); bad++; } tap(205,430); run(60); if(ui_screen()==S_APP||run_list()){ printf("%s: did not close\n",name); bad++; } }
-int main(int c,char**v){ run_init(&PORT); static uint16_t rows[2][SW*16]; uint16_t*pp[6]; for(int k=0;k<6;k++)pp[k]=pic[k]; data(); items(); ui_init(pp,6,rows[0],rows[1]); gfx_text_hook=seen; srand(5);
-  for(int i=2;i<c;i++){ FILE*f=fopen(v[i],"rb"); int n=(int)fread(src,1,sizeof src-1,f); fclose(f); src[n]=0; const char*b=strrchr(v[i],'/'); nm=b?b+1:v[i]; run_info_t o; if(!run_info(src,(size_t)n,&o)){ printf("%s: no header\n",nm); bad++; continue; }
+int main(int c,char**v){ run_init(&PORT); static uint16_t rows[2][SW*16]; uint16_t*pp[6]; for(int k=0;k<6;k++)pp[k]=pic[k]; data(); items(); ui_init(pp,6,rows[0],rows[1]); gfx_text_hook=seen; const char*seed=getenv("TAPS");
+  for(int i=2;i<c;i++){ srand(seed?atoi(seed):5); kept[0]=0; FILE*f=fopen(v[i],"rb"); int n=(int)fread(src,1,sizeof src-1,f); fclose(f); src[n]=0; const char*b=strrchr(v[i],'/'); nm=b?b+1:v[i]; run_info_t o; if(!run_info(src,(size_t)n,&o)){ printf("%s: no header\n",nm); bad++; continue; }
     if(strlen(o.name)>14||o.api>RUN_API||!o.about[0]){ printf("%s: header not usable\n",nm); bad++; } ui_items[0]=(ui_item_t){.color=(uint8_t)o.color,.here=true,.version=1}; strcpy(ui_items[0].name,o.name); strcpy(ui_items[0].about,o.about);
     if(!start(src,n,"")){ printf("%s: %s\n",nm,run_error()); bad++; continue; } look(); char p[300]; snprintf(p,300,"%s/app%d.raw",v[1],shots++); save(p);
-    int64_t worst=0; for(int k=0;k<500;k++){ int64_t t=us(); tap(20+rand()%370,60+rand()%400); t=us()-t; if(t>worst)worst=t; if(ui_screen()!=S_APP)start(src,n,kept); look(); if(run_error()[0]){ printf("%s: %s\n",nm,run_error()); bad++; break; } if(run_data_changed())strcpy(kept,run_data()); if(k==40||k==200||k==499){ snprintf(p,300,"%s/app%d-%03d.raw",v[1],shots-1,k); save(p); } }
+    int64_t worst=0; for(int k=0;k<500;k++){ int64_t t=us(); int x=20+rand()%370,y=60+rand()%400; tap(x,y); t=us()-t; if(t>worst)worst=t; if(ui_screen()!=S_APP)start(src,n,kept); look(); if(run_error()[0]){ printf("%s: %s\n",nm,run_error()); bad++; break; } if(run_data_changed())strcpy(kept,run_data()); if(k==40||k==200||k==499){ snprintf(p,300,"%s/app%d-%03d.raw",v[1],shots-1,k); save(p); } }
     printf("%s ok, most memory %u KB, saved '%s'\n",nm,(unsigned)(run_peak()/1024),run_data()); int calm=run_every(); (void)calm; swipe(40,250,330,255); if(ui_screen()==S_APP){ printf("%s: swipe back failed\n",nm); bad++; } }
   for(int i=2;i<c;i++){ const char*b=strrchr(v[i],'/'); b=b?b+1:v[i]; char p[300]; snprintf(p,300,"host/play/%s",b); FILE*f=fopen(p,"rb"); if(!f)continue; char*play=malloc(16384); int m=(int)fread(play,1,16384,f); fclose(f); f=fopen(v[i],"rb"); int n=(int)fread(src,1,sizeof src-1,f); fclose(f); nm=b;
     if(n+m+1>=(int)sizeof src){ printf("%s: too long to play\n",b); bad++; continue; } src[n++]='\n'; memcpy(src+n,play,m); n+=m; src[n]=0; free(play); run_info_t o; run_info(src,(size_t)n,&o); ui_items[0]=(ui_item_t){.color=(uint8_t)o.color,.here=true,.version=1}; strcpy(ui_items[0].name,o.name); strcpy(ui_items[0].about,o.about);
