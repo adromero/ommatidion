@@ -4,6 +4,16 @@ A watch OS for the LilyGo T-Watch Ultra. The name is Greek for "little eye": one
 
 It looks like a shipboard terminal from a 1980s science fiction film. Lettering is drawn as strokes, text is large, and every screen keeps clear of the panel's rounded corners.
 
+## Start here
+| I want to | Go to |
+|---|---|
+| Put it on my watch | [Installing](docs/install.md) |
+| See the apps | [App page](https://adromero.github.io/ommatidion/) |
+| Make an app | [Your first app](docs/first-app.md), then the [reference](docs/apps.md) |
+| Share my app | [Sending in an app](docs/publishing.md) |
+| Let a coding agent do it | [AGENTS.md](AGENTS.md) |
+| Change the OS itself | [Building](docs/building.md) |
+
 ## What works
 - Watch face, app wheel, control center, settings
 - iPhone link: notifications, calls, music control
@@ -17,18 +27,18 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
 - Wireless updates, with a return to the old version if the new one does not start
 
-Written for 0.8.0, not yet tried on a watch:
+In the source but not in a release yet, and not fully tried on a watch:
 - Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
 - Pack, Tripwire and Dead drop: friends, sensors and notes over long-range radio ([how](docs/radio-tools.md))
 
 Not there yet: sound, an Android companion.
 
 ## Install
-**With [Launcher](https://github.com/bmorcelli/Launcher):** copy `ommatidion.bin` from the latest release to an SD card and install it from there. Launcher makes one slot, and wireless updates need two, so install new versions through Launcher too.
-
-**On its own:** build it and run `idf.py -p PORT flash` in `src`. This replaces everything on the watch. Make a full backup first.
+Copy `ommatidion.bin` from the [latest release](https://github.com/adromero/ommatidion/releases/latest) to an SD card and install it with [Launcher](https://github.com/bmorcelli/Launcher). [Installing](docs/install.md) goes through every step, with pairing, apps and fixes for common problems.
 
 ## Update over Wi-Fi
+This needs two Ommatidion slots. Launcher normally makes one: then install new versions through Launcher.
+
 1. Settings > Wi-Fi: pick a network and enter its password.
 2. Settings > Update > Look for one.
 

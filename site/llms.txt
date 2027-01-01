@@ -1,0 +1,13 @@
+# Ommatidion
+
+> A free watch OS for the LilyGo T-Watch Ultra. Its apps are single Lua files that anyone can send in through GitHub.
+
+## Guides
+- [Notes for coding agents](https://raw.githubusercontent.com/adromero/ommatidion/main/AGENTS.md): start here to build an app
+- [App reference](https://raw.githubusercontent.com/adromero/ommatidion/main/docs/apps.md): every function and limit
+- [Your first app](https://raw.githubusercontent.com/adromero/ommatidion/main/docs/first-app.md): a complete example, step by step
+- [Sending in an app](https://raw.githubusercontent.com/adromero/ommatidion/main/docs/publishing.md): how apps are published
+- [Installing](https://raw.githubusercontent.com/adromero/ommatidion/main/docs/install.md): putting Ommatidion on a watch
+
+## Data
+- [All apps as JSON](https://raw.githubusercontent.com/adromero/ommatidion/main/apps/catalog.json)

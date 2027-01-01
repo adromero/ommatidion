@@ -15,6 +15,6 @@
 - Motion sensor: load its firmware at 1 MHz only on the first start. Every later start needs 400 kHz. At 1 MHz it stops answering after several seconds of normal use.
 - Motion sensor firmware has no any-motion trigger, so raise to wake polls it.
 - SD card and LoRa chip share wires. With the LoRa chip unpowered, about 7 % of card reads fail at 20 MHz. Power it while the card is in use.
-- The battery gauge has no current reading, and its percentage can stay still for hours.
+- The battery gauge has no current reading, and its percentage is not usable: it stayed still for hours, and once showed 0 at 3.97 V. `gauge.c` works the level out from the voltage.
 - LoRa antenna switch (XL9555 pin 11): high is the built-in antenna. Measured 8 to 10 dB stronger than low on 870 to 892 MHz cell signals.
 - GNSS sends each second's position first and the satellites after it. Read the whole burst before sleeping.

@@ -3,7 +3,7 @@
 Anyone can add a free app. You need a GitHub account and nothing else. Testing on your own computer is optional.
 
 ## Send it in
-1. Start from [starter.lua](starter.lua). [Writing an app](apps.md) lists everything an app can do.
+1. Start from [Your first app](first-app.md) or [starter.lua](starter.lua). The [reference](apps.md) lists everything an app can do.
 2. Put your GitHub user name on the `author` line.
 3. Open [a new file in `apps`](https://github.com/adromero/ommatidion/new/main/apps?filename=myapp.lua). GitHub makes your own copy of the repository. Name the file with only a-z and 0-9, such as `myapp.lua`, and paste your app.
 4. Choose **Propose changes**, then **Create pull request**.

@@ -25,7 +25,7 @@ From `src`, with a Python that has `ziglang` installed:
 PY=python sh host/test.sh OUTPUT_FOLDER
 ```
 
-They check corners, text sizes, overlaps, gestures and raise to wake, then run random touches. Screens end up in `OUTPUT_FOLDER/sheet.png`.
+The last line must not say `FAILED`. They check corners, text sizes, overlaps, gestures and raise to wake, then run random touches. Screens end up in `OUTPUT_FOLDER/sheet.png`.
 
 ## Installing a build by cable
 `python flash.py PORT` finds the Ommatidion slot in use and writes only that. It needs `esptool`. `python host/listen.py PORT SECONDS FILE` saves the log (needs `pyserial`).
