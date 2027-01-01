@@ -138,10 +138,7 @@ void gfx_text_fit(int x,int y,int h,const char *s,int al,rgb_t c,int maxw){
 void gfx_ghost(void){
     static const char *t="1427"; float cx=205-gfx_text_w(t,92)/2.f; for(;*t;t++){ const glyph_t*g=glyph(*t,92,false); if(g)for(int j=cy0-86+g->pad>0?cy0-86+g->pad:0;j<g->h&&86-g->pad+j<cy1;j++)for(int i=0;i<g->w;i++)if(g->a[j*g->w+i]>9)blend((int)cx-g->pad+i,86-g->pad+j,0xb9c9a8,g->a[j*g->w+i]*26/255); cx+=(gw(*t)*XS+spc(92))*92/6; }
 }
-void gfx_glass(void){
-    static uint8_t *m; enum { X0=225,Y0=310,W=SW-X0,H=SH-Y0 };
-    if(!m&&(m=BIGALLOC(W*H)))for(int y=0;y<H;y++)for(int x=0;x<W;x++){ float fx=x+X0-372,fy=y+Y0-430,d=fx*fx/22500.f+fy*fy/14400.f; m[y*W+x]=d<1?(uint8_t)(70*(1-d)*(1-d)):0; }
-    gfx_shade(0,295,SW,2,0x020404,95); if(m)for(int y=cy0>Y0?cy0-Y0:0;y<H&&y+Y0<cy1;y++)for(int x=0;x<W;x++)if(m[y*W+x])blend(x+X0,y+Y0,0x020404,m[y*W+x]); }
+void gfx_glass(void){ gfx_shade(0,295,SW,2,0x020404,95); }
 void gfx_plain(char *o,int n,const char *s){
     static const char lat[]="AAAAAAACEEEEIIIIDNOOOOOXOUUUUYTSAAAAAAACEEEEIIIIDNOOOOO/OUUUUYTY"; int k=0; bool box=false;
     while(*s&&k<n-1){ uint8_t c=(uint8_t)*s; uint32_t u; int l=c<0x80?1:c>=0xF0?4:c>=0xE0?3:2; u=l==1?c:l==2?c&31:l==3?c&15:c&7; for(int i=1;i<l;i++){ if((s[i]&0xC0)!=0x80){l=i;break;} u=u<<6|(s[i]&63); } s+=l; char q=0;
