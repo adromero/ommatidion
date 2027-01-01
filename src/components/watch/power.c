@@ -4,6 +4,7 @@
 #include "nvs.h"
 #include "esp_system.h"
 #include "axp2101.h"
+#include "gauge.h"
 #include "xl9555.h"
 #include "haptic.h"
 #include "display.h"
@@ -27,6 +28,7 @@ static int s_cnt_active, s_cnt_nosleep;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static int s_percent = -1;
+static gauge_t s_gauge;
 static bool s_vbus, s_charging;
 
 void power_hold_active(bool hold)
@@ -388,7 +390,7 @@ esp_err_t power_init(void)
 
     s_vbus = axp_vbus_present();
     s_charging = axp_is_charging();
-    s_percent = axp_percent();
+    s_percent = gauge_step(&s_gauge, esp_timer_get_time() / 1000, axp_batt_mv(), s_vbus, s_charging, axp_charge_done());
     period_restart();
     {
         esp_reset_reason_t rr = esp_reset_reason();
@@ -443,7 +445,7 @@ void power_update(void)
     s_vbus = axp_vbus_present();
     usb_hold_update();
     s_charging = axp_is_charging();
-    int p = axp_percent();
+    int p = gauge_step(&s_gauge, esp_timer_get_time() / 1000, axp_batt_mv(), s_vbus, s_charging, axp_charge_done());
     if (p >= 0) s_percent = p;
     if (s_pct_start < 0) s_pct_start = s_percent;
     if (!s_vbus && esp_timer_get_time() - s_hist_last_us >= HIST_PERIOD_US) hist_snapshot(POWER_HIST_RUNNING);

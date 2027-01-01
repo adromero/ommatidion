@@ -1,4 +1,5 @@
 #include "diary.h"
+#include <stddef.h>
 #include <string.h>
 #include <time.h>
 #include "axp2101.h"
@@ -8,20 +9,74 @@
 #include "power.h"
 #include "ui.h"
 #include "wclock.h"
+#include "nvs.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 
 #define ROWS_MAX 600
 #define EVERY_MS 300000
 #define SAY_MS 60000
+#define PAGE 24
+#define PAGES 12
+#define SAVE_ROWS 6
+#define SPARE 100
 
 enum { SCREEN, RADIO, GPS, REST, PHONE, KINDS };
-typedef struct { uint32_t t; uint16_t mv, wakes, s[KINDS]; uint8_t pct, sleep, hh, mm; } row_t;
+typedef struct { uint16_t mv, wakes, s[KINDS]; uint8_t pct, sleep, day, hh, mm, boot; } row_t;
+typedef struct { uint32_t number; row_t row[PAGE]; } page_t;
 EXT_RAM_BSS_ATTR static row_t rows[ROWS_MAX];
-static int n;
+static page_t page;
+static int n, page_n, unsaved;
+static bool booted = true;
 static int64_t used[KINDS], last, start, said, slept0;
 static uint32_t woke0;
 static bool out;
+
+static void name(char *s, uint32_t number) { s[0] = 'p'; s[1] = (char)('a' + number % PAGES); s[2] = 0; }
+
+static void save(void)
+{
+    nvs_handle_t h;
+    char k[3];
+    nvs_stats_t room;
+    if (nvs_get_stats(NULL, &room) != ESP_OK || room.available_entries < SPARE) { ESP_LOGW("diary", "no room to save"); return; }
+    if (!unsaved || nvs_open("diary", NVS_READWRITE, &h) != ESP_OK) return;
+    name(k, page.number);
+    esp_err_t e = nvs_set_blob(h, k, &page, offsetof(page_t, row) + page_n * sizeof(row_t));
+    if (e == ESP_OK) e = nvs_commit(h);
+    if (e != ESP_OK) ESP_LOGW("diary", "not saved: %x", e);
+    nvs_close(h);
+    unsaved = 0;
+}
+
+static void keep(const row_t *r)
+{
+    if (page_n == PAGE) { page_n = 0; page.number++; }
+    page.row[page_n++] = *r;
+    if (++unsaved >= SAVE_ROWS || page_n == PAGE) save();
+}
+
+void diary_begin(void)
+{
+    nvs_handle_t h;
+    uint32_t newest = 0;
+    char k[3];
+    if (nvs_open("diary", NVS_READONLY, &h) != ESP_OK) return;
+    for (int pass = 0; pass < 2; pass++) for (uint32_t i = 0; i < PAGES; i++) {
+        uint32_t number = pass ? newest + 1 + i : i;
+        size_t size = sizeof page;
+        name(k, number);
+        if (nvs_get_blob(h, k, &page, &size) != ESP_OK || size < sizeof page.number + sizeof(row_t) || page.number % PAGES != number % PAGES) continue;
+        if (!pass) { if (page.number > newest) newest = page.number; continue; }
+        if (page.number + PAGES <= newest) continue;
+        int m = (int)((size - offsetof(page_t, row)) / sizeof(row_t));
+        for (int j = 0; j < m && n < ROWS_MAX; j++) rows[n++] = page.row[j];
+    }
+    nvs_close(h);
+    nvs_stats_t room;
+    if (nvs_get_stats(NULL, &room) == ESP_OK) ESP_LOGI("diary", "%d rows kept, %u of %u storage entries free", n, (unsigned)room.available_entries, (unsigned)room.total_entries);
+    page = (page_t){ .number = n ? newest + 1 : 0 };
+}
 
 static void restart(int64_t now)
 {
@@ -40,9 +95,11 @@ static void put(int64_t now)
     struct tm c;
     wclock_local_tm(&c);
     row_t *r = &rows[n++];
-    *r = (row_t){ .t = (uint32_t)(now / 1000), .mv = (uint16_t)axp_batt_mv(), .pct = (uint8_t)power_percent(), .hh = (uint8_t)c.tm_hour, .mm = (uint8_t)c.tm_min,
+    *r = (row_t){ .day = (uint8_t)c.tm_mday, .boot = booted, .mv = (uint16_t)axp_batt_mv(), .pct = (uint8_t)power_percent(), .hh = (uint8_t)c.tm_hour, .mm = (uint8_t)c.tm_min,
                   .sleep = (uint8_t)((slept - slept0) / 10 / d), .wakes = (uint16_t)((woke - woke0) * 60000LL / d) };
     for (int i = 0; i < KINDS; i++) r->s[i] = (uint16_t)((used[i] + 500) / 1000);
+    booted = false;
+    keep(r);
     restart(now);
 }
 
@@ -54,12 +111,12 @@ void diary_tick(int64_t now)
     last = now;
     if (!cable && !out) { out = true; restart(now); }
     if (out && (cable || now - start >= EVERY_MS)) put(now);
-    if (cable) out = false;
+    if (cable && out) { out = false; save(); }
     if (!cable || display_is_on() || !n || now - said < SAY_MS) return;
     said = now;
     for (int i = 0; i < n; i++) {
         const row_t *r = &rows[i];
-        ESP_LOGI("diary", "row %d t %u at %02d%02d mv %d pct %d screen %d radio %d gps %d rest %d phone %d sleep %d wakes %d", i, (unsigned)r->t, r->hh, r->mm, r->mv, r->pct,
+        ESP_LOGI("diary", "row %d day %d%s at %02d%02d mv %d pct %d screen %d radio %d gps %d rest %d phone %d sleep %d wakes %d", i, r->day, r->boot ? " started" : "", r->hh, r->mm, r->mv, r->pct,
                  r->s[SCREEN], r->s[RADIO], r->s[GPS], r->s[REST], r->s[PHONE], r->sleep, r->wakes);
     }
 }

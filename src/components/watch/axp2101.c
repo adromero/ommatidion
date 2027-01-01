@@ -1,5 +1,6 @@
 #include "axp2101.h"
 #include "board.h"
+#include "gauge.h"
 #include "i2c_bus.h"
 #include "nvs.h"
 #include "esp_log.h"
@@ -35,7 +36,6 @@ static const char *TAG = "axp2101";
 #define REG_LDO_VOL0       0x92
 #define REG_BAT_PARAMS     0xA1
 #define REG_GAUGE_CTRL     0xA2
-#define REG_PERCENT        0xA4
 
 static i2c_master_dev_handle_t s_dev;
 
@@ -191,13 +191,6 @@ int axp_batt_mv(void)
 
 int axp_vbus_mv(void) { return axp_vbus_present() ? adc14(REG_ADC_VBUS_H, 0x3F) : 0; }
 int axp_vsys_mv(void) { return adc14(REG_ADC_VSYS_H, 0x3F); }
-
-int axp_percent(void)
-{
-    if (!((rd(REG_STATUS1) >> 3) & 1)) return -1;
-    uint8_t p = rd(REG_PERCENT);
-    return p > 100 ? -1 : p;
-}
 
 float axp_die_temp_c(void) { return 22.0f + (7274 - adc14(REG_ADC_TDIE_H, 0x3F)) / 20.0f; }
 

@@ -36,7 +36,6 @@ void      axp_charge_enable(bool on);
 int       axp_batt_mv(void);
 int       axp_vbus_mv(void);
 int       axp_vsys_mv(void);
-int       axp_percent(void);
 float     axp_die_temp_c(void);
 uint8_t   axp_reg(uint8_t reg);
 void      axp_power_off(void);

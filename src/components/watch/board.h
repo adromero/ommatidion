@@ -78,6 +78,3 @@
 #define POWER_CPU_MAX_MHZ       240
 #define POWER_CPU_MIN_MHZ       40
 #define POWER_CPU_FLOOR_MHZ     80
-
-#define BATTERY_CAPACITY_MAH    1100
-#define BATTERY_CHARGE_MA       400

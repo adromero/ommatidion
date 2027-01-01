@@ -292,7 +292,7 @@ void app_main(void)
     update_boot(); ble_diag_boot(); ESP_ERROR_CHECK(i2c_bus_init()); ESP_ERROR_CHECK(power_init()); if (wclock_init() != ESP_OK) ESP_LOGE(TAG, "clock chip missing");
     if (M.set.buzz) haptic_level(M.set.buzz);
     ancs_module_init(); ESP_ERROR_CHECK(display_init());
-    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); maps_begin(); link_begin(); store_begin(); load_near(); nfc_begin();
+    size_t n = SW * SH * 2; uint16_t *p[6]; int k = 0; while (k < 6 && (p[k] = heap_caps_aligned_alloc(64, n, MALLOC_CAP_SPIRAM))) k++; assert(k >= 2); ui_city = (const uint16_t *)city; ui_both = display_both; ui_init(p, k, display_scratch(0), display_scratch(1)); btn_init(); bus_begin(); gps_begin(); mesh_begin(); maps_begin(); link_begin(); store_begin(); load_near(); diary_begin(); nfc_begin();
     power_update(); sync_slow(); if (M.set.phone_on) ble_start(); if (M.set.radio) mesh_set(true);
     ESP_LOGI(TAG, "ready, %u KB internal memory free", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     xTaskCreatePinnedToCore(app, "app", 10240, NULL, 5, NULL, 1);
