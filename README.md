@@ -25,10 +25,10 @@ It looks like a shipboard terminal from a 1980s science fiction film. Lettering 
 - Map: roads, water and your trail, turning as you drive. Seen areas stay on the SD card and work without the phone
 - LoRa: text channels with nearby Meshtastic and MeshCore radios, no phone or Wi-Fi needed
 - With the iPhone app: weather, calendar, radio channels and texts, and app downloads without Wi-Fi
+- Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
 - Wireless updates, with a return to the old version if the new one does not start
 
-In the source but not in a release yet, and not fully tried on a watch:
-- Tap to do: touch an NFC sticker to open an app, start a timer, log a time, save where you parked, or show a note
+In the release, but not yet tried with a second radio:
 - Pack, Tripwire and Dead drop: friends, sensors and notes over long-range radio ([how](docs/radio-tools.md))
 
 Not there yet: sound, an Android companion.
