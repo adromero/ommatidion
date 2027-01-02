@@ -1,4 +1,4 @@
-static int tap_i=-1,tap_dup; static uint8_t new_uid[10]; static int new_n,new_what; static char new_app[17]; static uint32_t tap_was;
+static int tap_i=-1,tap_dup; static uint8_t new_uid[10]; static int new_n,new_what; static char new_app[17]; static uint32_t tap_was; static uint64_t added;
 static int spot=-1; static bool spot_gps,spot_lost; static uint64_t spot_t;
 static int find_kind,find_i; static uint32_t drop_id; static int drop_to=-1; static ui_trip_t trip;
 enum { F_TAP,F_PEER,F_DROP };
@@ -81,10 +81,10 @@ static void tap_do(void){ ui_tap_t*t=tap(); if(!t)return; tap_dup=0; tap_was=0; 
     ui_go(S_TAPPED); ui_dirty(); }
 void ui_tapped(const uint8_t*u,int n,bool passing){ if(n<4||n>10||urgent(cur))return; int i=tap_find(u,n); if(tgt>=0){ settle=1; finish(); }
     if(i<0){ if(cur!=S_TAPS)return; ui_action(UA_NUDGE,0); if(passing||ui_tap_n>=TAPS_MAX){ tap_i=passing?-2:-3; ui_go(S_TAPNO); return; } memset(new_uid,0,sizeof new_uid); memcpy(new_uid,u,(size_t)n); new_n=n; ui_go(S_PICK); return; }
-    if(cur!=S_TAPS&&cur!=S_FACE&&cur!=S_TAPPED)return; ui_action(UA_NUDGE,0); tap_i=i; if(cur==S_TAPS){ ui_go(S_TAPONE); return; } if(cur==S_TAPPED)ui_home(); tap_do(); }
+    if((cur!=S_TAPS&&cur!=S_FACE&&cur!=S_TAPPED)||(cur==S_TAPS&&added&&i==ui_tap_n-1&&(uint64_t)now-added<4000))return; ui_action(UA_NUDGE,0); tap_i=i; if(cur==S_TAPPED)ui_home(); tap_do(); }
 static void s_tapno(void){ gfx_clear(); gfx_ghost(); head("STICKER",0,C_R); mid(120,28,tap_i==-3?"NO ROOM":"NOT THIS ONE",C_R); wrap(44,180,22,40,tap_i==-3?"REMOVE A STICKER FIRST.":"IT GIVES A NEW NUMBER EVERY TIME, LIKE PHONES AND SOME CARDS DO. USE A PLAIN NFC STICKER.",330,0,5,C_P); one("OK",Z_BACK,0,C_A); }
 bool ui_wants_tap(void){ return M.set.taps&&tgt<0&&(cur==S_TAPS||(ui_tap_n&&(cur==S_FACE||cur==S_TAPPED))); }
-static void tap_add(int arg,const char*name){ if(ui_tap_n>=TAPS_MAX)return; ui_tap_t*t=&ui_taps[ui_tap_n]; memset(t,0,sizeof*t); memcpy(t->uid,new_uid,10); t->n=(uint8_t)new_n; t->what=(uint8_t)new_what; t->arg=(uint8_t)arg; strcpy(t->app,new_app); snprintf(t->name,sizeof t->name,"%s",name); tap_i=ui_tap_n++; tap_save(); while(sp>0&&stack[sp-1]!=S_TAPS)sp--; ui_home(); wheel=0; ui_go(S_TAPS); }
+static void tap_add(int arg,const char*name){ if(ui_tap_n>=TAPS_MAX)return; ui_tap_t*t=&ui_taps[ui_tap_n]; memset(t,0,sizeof*t); memcpy(t->uid,new_uid,10); t->n=(uint8_t)new_n; t->what=(uint8_t)new_what; t->arg=(uint8_t)arg; strcpy(t->app,new_app); snprintf(t->name,sizeof t->name,"%s",name); tap_i=ui_tap_n++; added=(uint64_t)now; tap_save(); while(sp>0&&stack[sp-1]!=S_TAPS)sp--; ui_home(); wheel=0; ui_go(S_TAPS); }
 bool ui_place_tick(uint64_t ms,uint32_t*wait){ bool good=M.gps.on&&M.gps.fix&&M.gps.hdop<5; *wait=60000; bool woke=false;
     if(spot>=0){ if(!spot_t)spot_t=ms; ui_tap_t*t=spot<ui_tap_n?&ui_taps[spot]:0; if(!t)spot=-1; else if(good){ t->lat=(int32_t)lround(M.gps.lat*1e7); t->lon=(int32_t)lround(M.gps.lon*1e7); t->at[0]=stamp(); if(!t->at[0])t->at[0]=1; spot=-1; tap_save(); ui_action(UA_NUDGE,1); ui_dirty(); if(spot_gps)ui_action(UA_GPS,0); } else if(ms-spot_t>300000||(!M.gps.on&&ms-spot_t>5000)){ spot=-1; spot_lost=true; ui_action(UA_NUDGE,1); ui_dirty(); if(spot_gps&&M.gps.on)ui_action(UA_GPS,0); } else *wait=2000; }
     if(good)for(int i=0;i<ui_drop_n;i++){ ui_drop_t*d=&ui_drops[i]; if(d->open||(d->mine&&d->sent))continue; float m=way(d->lat,d->lon,0); if(!d->away&&m>120){ d->away=true; drop_save(); } if(d->away&&m<45){ d->open=d->fresh=true; drop_save(); woke=true; drop_id=d->id; if(!urgent(cur))ui_go(S_DROP); ui_dirty(); break; } }

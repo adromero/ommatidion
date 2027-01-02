@@ -1,7 +1,7 @@
 # Tap to do, Pack, Tripwire, Dead drop
 
 ## Tap to do
-Open Tap to do and hold a sticker to the watch. Pick what it does. From then on, touch it while the watch face is lit.
+Open Tap to do and hold a sticker to the watch. Pick what it does. From then on, touch it while the watch face or Tap to do is lit, and it does that right away. To remove a sticker, tap its name in the list.
 
 Any ISO 14443A tag works, such as NTAG213, 215 or 216. The watch reads only the tag's number and never writes to it. Phones and some bank cards give a new number each time, so they cannot be used. The reader is on only while the watch face or a Tap to do screen is lit.
 
