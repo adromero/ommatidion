@@ -43,7 +43,7 @@ static bool up(void)
     for (int i = 0; i < 3; i++) axp_rail(RAIL[i], true);
     for (int i = 0; i < 3; i++) pin_high(CS[i]);
     spi_bus_config_t bus = { .mosi_io_num = BOARD_SPI_MOSI, .miso_io_num = BOARD_SPI_MISO, .sclk_io_num = BOARD_SPI_SCK,
-                             .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = 4096 };
+                             .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = 4096, .isr_cpu_id = ESP_INTR_CPU_AFFINITY_1 };
     esp_err_t e = spi_bus_initialize(BOARD_SPI_HOST, &bus, SPI_DMA_CH_AUTO);
     if (e != ESP_OK) {
         ESP_LOGW("bus", "not started: %s", esp_err_to_name(e));
